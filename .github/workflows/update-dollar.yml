@@ -1,0 +1,27 @@
+name: Actualización Programada de Dólar (Martes)
+
+on:
+  schedule:
+    # 12:00 UTC = 09:00 AM hora Argentina (ART) todos los martes (día 2 de la semana)
+    - cron: '0 12 * * 2'
+  workflow_dispatch: # Permite la ejecución manual desde la pestaña Actions en GitHub
+
+jobs:
+  update-dollar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias para script cron
+        run: npm install firebase-admin
+
+      - name: Ejecutar actualización del dólar
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+        run: node scripts/cron-update-dollar.js
