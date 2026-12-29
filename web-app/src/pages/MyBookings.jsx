@@ -1,61 +1,117 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { obtenerReservas, obtenerNumeroWhatsApp } from "../services/firebase";
-import { CONFIG_BASE } from "../services/pricingEngine";
+import { obtenerPagosReserva, obtenerReservas } from "../services/firebase";
 
 const estadoEstilos = {
   CONFIRMADA: "bg-emerald-100 text-emerald-800 border-emerald-200",
   PENDIENTE: "bg-amber-100 text-amber-800 border-amber-200",
+  FINALIZADA: "bg-slate-100 text-slate-700 border-slate-200",
   CANCELADA: "bg-rose-100 text-rose-800 border-rose-200"
 };
 
 const estadoEtiquetas = {
-  CONFIRMADA: "Reserva Confirmada",
-  PENDIENTE: "Solicitud Pendiente",
-  CANCELADA: "Reserva Cancelada"
+  CONFIRMADA: "Confirmada",
+  PENDIENTE: "Pendiente",
+  FINALIZADA: "Finalizada",
+  CANCELADA: "Cancelada"
 };
+
+const obtenerTimestamp = (value) => {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const date = new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
+    return date.getTime();
+  }
+  const timestamp = new Date(value).getTime();
+  return Number.isNaN(timestamp) ? null : timestamp;
+};
+
+const obtenerInicioReserva = (booking) => booking.startDate ?? booking.date;
+const obtenerFinReserva = (booking) => booking.endDate ?? booking.startDate ?? booking.date;
+
+const formatearFecha = (value, options = {}) => {
+  if (value === null || value === undefined || value === "") return "Fecha no disponible";
+  const isDateOnly = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = isDateOnly
+    ? new Date(Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)), 12))
+    : new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Fecha no disponible"
+    : date.toLocaleDateString("es-AR", {
+      ...options,
+      timeZone: isDateOnly ? "UTC" : "America/Argentina/Jujuy"
+    });
+};
+
+const formatearHora = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return "Horario no especificado";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleTimeString("es-AR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "America/Argentina/Jujuy"
+    });
+};
+
+const formatearImporte = (value) =>
+  `$${Number(value || 0).toLocaleString("es-AR")}`;
 
 const MyBookings = () => {
   const { user, loading: authLoading } = useAuth();
   const [reservas, setReservas] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
+  const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
-    obtenerNumeroWhatsApp().then((num) => {
-      if (active && num) setWhatsappNumber(num);
-    });
-    return () => { active = false; };
-  }, []);
 
-  useEffect(() => {
-    let active = true;
     if (!user) {
+      setReservas([]);
       setLoading(false);
-      return;
+      return () => { active = false; };
     }
 
-    obtenerReservas(user.uid)
-      .then((data) => {
-        if (active) {
-          setReservas(data || []);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        console.error("Error al cargar reservas del usuario:", err);
-        if (active) setLoading(false);
-      });
+    setLoading(true);
+    setError("");
 
+    const cargarReservasYPagos = async () => {
+      try {
+        const bookings = await obtenerReservas(user.uid);
+        const bookingsWithPayments = await Promise.all(
+          bookings.map(async (booking) => {
+            const payments = await obtenerPagosReserva(booking.id);
+            const paidArs = payments.reduce((total, payment) => total + Number(payment.amountArs || 0), 0);
+            return { ...booking, payments, paidArs };
+          })
+        );
+
+        if (active) {
+          setReservas(bookingsWithPayments);
+        }
+      } catch (loadError) {
+        console.error("Error al cargar reservas y pagos del usuario:", loadError);
+        if (active) {
+          setError("No pudimos cargar tus reservas. Intenta actualizar la página.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    cargarReservasYPagos();
     return () => { active = false; };
-  }, [user]);
+  }, [user, refreshKey]);
 
   if (authLoading || loading) {
     return (
       <div className="max-w-4xl mx-auto p-6 text-center text-gray-500">
-        <p className="animate-pulse text-sm font-medium">Cargando tus solicitudes y reservas...</p>
+        <p className="animate-pulse text-sm font-medium">Cargando tus reservas...</p>
       </div>
     );
   }
@@ -64,9 +120,7 @@ const MyBookings = () => {
     return (
       <div className="max-w-md mx-auto my-12 p-6 bg-white rounded-2xl shadow-sm border border-gray-100 text-center space-y-4">
         <h2 className="text-xl font-bold text-gray-900">Inicia sesión para ver tus reservas</h2>
-        <p className="text-xs text-gray-500">
-          Debes acceder a tu cuenta para consultar el historial y estado de tus fechas solicitadas.
-        </p>
+        <p className="text-xs text-gray-500">Solo podrás consultar las reservas asignadas a tu cuenta.</p>
         <Link
           to="/login"
           className="inline-block px-5 py-2.5 bg-purple-700 text-white text-xs font-bold rounded-xl hover:bg-purple-800 transition-colors"
@@ -77,110 +131,143 @@ const MyBookings = () => {
     );
   }
 
+  const now = Date.now();
+  const historialEstados = new Set(["CANCELADA", "FINALIZADA"]);
+  // Canceled, finished, and past reservations remain visible in history instead of being discarded.
+  const proximas = reservas
+    .filter((booking) => {
+      const endDate = obtenerTimestamp(obtenerFinReserva(booking));
+      return !historialEstados.has(String(booking.status).toUpperCase()) && endDate !== null && endDate >= now;
+    })
+    .sort((a, b) => (obtenerTimestamp(obtenerInicioReserva(a)) || 0) - (obtenerTimestamp(obtenerInicioReserva(b)) || 0));
+  const historial = reservas
+    .filter((booking) => {
+      const endDate = obtenerTimestamp(obtenerFinReserva(booking));
+      return historialEstados.has(String(booking.status).toUpperCase()) || endDate === null || endDate < now;
+    })
+    .sort((a, b) => (obtenerTimestamp(obtenerInicioReserva(b)) || 0) - (obtenerTimestamp(obtenerInicioReserva(a)) || 0));
+
+  const renderReserva = (reserva) => {
+    const fechaInicio = obtenerInicioReserva(reserva);
+    const fechaFin = reserva.endDate ?? fechaInicio;
+    const statusKey = String(reserva.status || "PENDIENTE").toUpperCase();
+    const badgeClass = estadoEstilos[statusKey] || estadoEstilos.PENDIENTE;
+    const statusLabel = estadoEtiquetas[statusKey] || "Registrada";
+    const totalArs = Number(reserva.totalArs || 0);
+    const saldoArs = Math.max(0, totalArs - reserva.paidArs);
+    const paymentStatus = totalArs <= 0
+      ? "No informado"
+      : reserva.paidArs >= totalArs
+        ? "Pagado"
+        : reserva.paidArs > 0
+          ? "Pago parcial"
+          : "Pendiente de pago";
+
+    return (
+      <article
+        key={reserva.id}
+        className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs space-y-4"
+      >
+        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-gray-50 pb-3">
+          <div>
+            <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${badgeClass}`}>
+              {statusLabel}
+            </span>
+            <h3 className="text-base font-bold text-gray-900 mt-2 capitalize">
+              {formatearFecha(fechaInicio, {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric"
+              })}
+            </h3>
+            <p className="text-xs text-gray-500 mt-1">
+              {formatearHora(fechaInicio)}
+              {" – "}
+              {formatearHora(fechaFin)}
+            </p>
+          </div>
+          <div className="text-left sm:text-right">
+            <span className="text-[10px] text-gray-400 block font-medium">Total acordado</span>
+            <span className="text-base font-black text-purple-900">{formatearImporte(totalArs)}</span>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+          {reserva.numPeople && (
+            <p><span className="font-semibold text-gray-700">Personas:</span> {reserva.numPeople}</p>
+          )}
+          {reserva.notes && (
+            <p><span className="font-semibold text-gray-700">Detalle:</span> {reserva.notes}</p>
+          )}
+          <p><span className="font-semibold text-gray-700">Pagado:</span> {formatearImporte(reserva.paidArs)}</p>
+          <p><span className="font-semibold text-gray-700">Saldo pendiente:</span> {formatearImporte(saldoArs)}</p>
+          <p><span className="font-semibold text-gray-700">Estado del pago:</span> {paymentStatus}</p>
+        </div>
+
+        <div className="space-y-2">
+          <h4 className="text-xs font-bold text-gray-800">Pagos registrados</h4>
+          {reserva.payments.length === 0 ? (
+            <p className="text-xs text-gray-500">Aún no hay pagos registrados.</p>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {reserva.payments
+                .slice()
+                .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+                .map((payment) => (
+                  <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
+                    <span className="text-gray-600">
+                      {formatearFecha(payment.date)} · {payment.method}
+                      {payment.note ? ` · ${payment.note}` : ""}
+                    </span>
+                    <span className="font-bold text-gray-800">{formatearImporte(payment.amountArs)}</span>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </div>
+      </article>
+    );
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
-      <header className="bg-white p-5 rounded-2xl shadow-xs border border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <header className="bg-white p-5 rounded-2xl shadow-xs border border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-black text-gray-900">Mis Solicitudes y Reservas</h1>
+          <h1 className="text-xl font-black text-gray-900">Mis Reservas</h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Consulta el estado de las fechas que has solicitado para tus eventos.
+            Consulta las reservas y los pagos que el administrador asignó a tu cuenta.
           </p>
         </div>
-        <Link
-          to="/"
-          className="shrink-0 px-4 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold rounded-xl transition-colors text-center"
+        <button
+          type="button"
+          onClick={() => setRefreshKey((current) => current + 1)}
+          disabled={loading}
+          className="px-4 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold rounded-xl disabled:opacity-50"
         >
-          + Nueva Reserva
-        </Link>
+          {loading ? "Actualizando..." : "Actualizar"}
+        </button>
       </header>
 
-      {reservas.length === 0 ? (
-        <div className="bg-white p-8 rounded-2xl border border-gray-100 text-center space-y-3 shadow-xs">
-          <span className="text-3xl block">📅</span>
-          <h2 className="text-base font-bold text-gray-800">No tienes reservas registradas</h2>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto">
-            Aún no has enviado consultas o reservas. Explora el calendario para consultar disponibilidad y calcular tu presupuesto.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/"
-              className="inline-block px-5 py-2.5 bg-purple-700 text-white text-xs font-bold rounded-xl hover:bg-purple-800 transition-colors shadow-xs"
-            >
-              Ver Disponibilidad y Tarifas
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {reservas.map((reserva) => {
-            const fechaObj = new Date(reserva.startDate || reserva.date);
-            const fechaFormateada = !isNaN(fechaObj.getTime())
-              ? fechaObj.toLocaleDateString("es-AR", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric"
-                })
-              : (reserva.startDate || reserva.date);
-
-            const statusKey = (reserva.status || "PENDIENTE").toUpperCase();
-            const badgeClass = estadoEstilos[statusKey] || estadoEstilos.PENDIENTE;
-            const statusLabel = estadoEtiquetas[statusKey] || "Solicitud Registrada";
-
-            const mensajeWa = `Hola! Quisiera consultar sobre mi reserva para el día ${fechaFormateada} (ID: ${reserva.id}).`;
-
-            return (
-              <div
-                key={reserva.id}
-                className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs space-y-3 hover:border-purple-200 transition-colors"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-50 pb-3">
-                  <div>
-                    <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${badgeClass}`}>
-                      {statusLabel}
-                    </span>
-                    <h3 className="text-base font-bold text-gray-900 mt-1.5 capitalize">
-                      {fechaFormateada}
-                    </h3>
-                  </div>
-                  {reserva.totalArs && (
-                    <div className="text-left sm:text-right">
-                      <span className="text-[10px] text-gray-400 block font-medium">Presupuesto Estimado</span>
-                      <span className="text-base font-black text-purple-900">
-                        ${Number(reserva.totalArs).toLocaleString("es-AR")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
-                  <div>
-                    <span className="font-semibold text-gray-700 block">⏱️ Turno:</span>
-                    <span>Horario diurno (bloque de 6 hs)</span>
-                  </div>
-                  {reserva.notes && (
-                    <div>
-                      <span className="font-semibold text-gray-700 block">📝 Notas:</span>
-                      <span className="italic">{reserva.notes}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="pt-2 flex justify-end">
-                  <a
-                    href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(mensajeWa)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3.5 py-2 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5"
-                  >
-                    💬 Consultar por WhatsApp
-                  </a>
-                </div>
-              </div>
-            );
-          })}
+      {error && (
+        <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm">
+          {error}
         </div>
       )}
+
+      <section className="space-y-3">
+        <h2 className="text-base font-bold text-gray-800">Próximas reservas ({proximas.length})</h2>
+        {proximas.length
+          ? proximas.map(renderReserva)
+          : <p className="bg-white p-5 rounded-xl border border-gray-100 text-sm text-gray-500">No tienes reservas próximas asignadas.</p>}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-bold text-gray-800">Historial ({historial.length})</h2>
+        {historial.length
+          ? historial.map(renderReserva)
+          : <p className="bg-white p-5 rounded-xl border border-gray-100 text-sm text-gray-500">Todavía no tienes reservas en el historial.</p>}
+      </section>
     </div>
   );
 };

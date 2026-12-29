@@ -58,7 +58,7 @@ const Layout = () => {
                     to="/mis-reservas"
                     className={`px-3.5 py-2 rounded-xl transition-colors ${isMisReservas ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
                   >
-                    📋 Mis Solicitudes
+                    📋 Mis Reservas
                   </Link>
                 )}
 
@@ -159,7 +159,7 @@ const Layout = () => {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${isMisReservas ? 'bg-purple-50 text-purple-900' : 'text-gray-800 hover:bg-purple-50'}`}
               >
-                📋 Mis Solicitudes
+                📋 Mis Reservas
               </Link>
             )}
 

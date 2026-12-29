@@ -99,7 +99,7 @@ export function generarDiasDelMes(
     const esBloqueadoFirestore = fechasBloqueadasList.some(f => f.date === key || f.id === key);
     const gEventRelacionado = googleEventsList.find(ge => ge.dateKeys && ge.dateKeys.includes(key));
     const reservaRelacionada = reservasList.find(r => {
-      if (r.status === "CANCELADA") return false;
+      if (r.status === "CANCELADA" || r.status === "FINALIZADA") return false;
       const inicio = new Date(r.startDate).setHours(0,0,0,0);
       const fin = new Date(r.endDate).setHours(23,59,59,999);
       return timeDia >= inicio && timeDia <= fin;
@@ -390,7 +390,7 @@ const Calendar = ({ showHeader = true }) => {
   };
 
   const handleToggleBloqueoAdmin = async () => {
-    if (!seleccionado || !isAdmin) return;
+    if (!seleccionado || !isAdmin || seleccionado.reserva) return;
     setLoadingAction(true);
 
     try {
@@ -705,14 +705,20 @@ const Calendar = ({ showHeader = true }) => {
 
               {isAdmin ? (
                 <div className="flex items-center gap-4 pt-2">
-                  <button
-                    type="button"
-                    disabled={loadingAction || loadingAvailability || seleccionado.estado === "desconocido" || seleccionado.isPast}
-                    onClick={handleToggleBloqueoAdmin}
-                    className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-colors shadow-sm ${seleccionado.estado === 'bloqueado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
-                  >
-                    {seleccionado.estado === 'bloqueado' ? 'Liberar Fecha en Web' : 'Bloquear Fecha en Web'}
-                  </button>
+                  {seleccionado.reserva ? (
+                    <p className="text-xs text-gray-500">
+                      Gestiona esta fecha desde el listado de reservas para conservar el historial.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={loadingAction || loadingAvailability || seleccionado.estado === "desconocido" || seleccionado.isPast}
+                      onClick={handleToggleBloqueoAdmin}
+                      className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-colors shadow-sm ${seleccionado.estado === 'bloqueado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                    >
+                      {seleccionado.estado === 'bloqueado' ? 'Liberar Fecha en Web' : 'Bloquear Fecha en Web'}
+                    </button>
+                  )}
                   {seleccionado.estado === "desconocido" && (
                     <button
                       type="button"
@@ -759,13 +765,13 @@ const Calendar = ({ showHeader = true }) => {
                 </div>
               ) : !user ? (
                 <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-3 text-sm text-sky-950">
-                  <p>La disponibilidad se confirma al revisar la solicitud. Inicia sesión para pedir esta fecha; aún no queda reservada.</p>
+                  <p>La reserva la carga y asigna administración. Inicia sesión para consultar las reservas vinculadas a tu cuenta.</p>
                   <div className="flex flex-col sm:flex-row gap-3">
                     <Link
                       to="/login"
                       className="min-h-11 px-4 rounded-xl bg-purple-700 text-white font-bold flex items-center justify-center"
                     >
-                      Iniciar sesión para solicitar
+                      Iniciar sesión
                     </Link>
                     <a
                       href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
@@ -785,7 +791,7 @@ const Calendar = ({ showHeader = true }) => {
                 <div className="space-y-4 max-w-lg">
                   {seleccionado.estado === "consultar" && (
                     <p className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 text-sm">
-                      Consulta la disponibilidad y coordina tu reserva directamente por WhatsApp con el presupuesto generado.
+                      Esta consulta por WhatsApp no crea una reserva en el sistema. Administración cargará y asignará la reserva para que puedas verla en Mis Reservas.
                     </p>
                   )}
                   <div>

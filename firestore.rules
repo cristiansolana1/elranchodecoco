@@ -38,13 +38,16 @@ service cloud.firestore {
 
     // --- BOOKINGS ---
     match /bookings/{bookingId} {
-      allow create: if request.auth != null
-        && request.auth.uid == request.resource.data.userId
-        && request.resource.data.status == "PENDIENTE"
+      allow create: if isAdmin()
+        && request.resource.data.userId is string
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == "CONFIRMADA"
         && request.resource.data.propertyId is string
         && request.resource.data.startDate is number
         && request.resource.data.endDate is number
         && request.resource.data.startDate < request.resource.data.endDate
+        && request.resource.data.totalArs is number
+        && request.resource.data.totalArs >= 0
         && (
           !("numPeople" in request.resource.data)
           || (
@@ -60,7 +63,28 @@ service cloud.firestore {
         && (request.auth.uid == resource.data.userId || isAdmin());
 
       allow update: if isAdmin();
-      allow delete: if isAdmin();
+      // Keep canceled and completed reservations available for the customer's history.
+      allow delete: if false;
+
+      match /payments/{paymentId} {
+        function ownsBooking() {
+          return request.auth != null
+            && get(/databases/$(database)/documents/bookings/$(bookingId)).data.userId == request.auth.uid;
+        }
+
+        allow read: if isAdmin() || ownsBooking();
+        allow create: if isAdmin()
+          && request.resource.data.amountArs is number
+          && request.resource.data.amountArs > 0
+          && request.resource.data.date is string
+          && request.resource.data.method is string
+          && (
+            !("note" in request.resource.data)
+            || (request.resource.data.note is string && request.resource.data.note.size() <= 200)
+          )
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update, delete: if false;
+      }
     }
 
     // --- BLOCKED DATES ---

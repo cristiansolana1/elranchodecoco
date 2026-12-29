@@ -16,9 +16,9 @@ import {
   query,
   where,
   doc,
-  updateDoc,
-  deleteDoc,
-  setDoc
+  setDoc,
+  runTransaction,
+  writeBatch
 } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -49,6 +49,11 @@ if (isFirebaseConfigured) {
 
 export const auth = authInstance;
 export const db = dbInstance;
+
+const obtenerClaveFecha = (timestamp) => {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 
 // --- MOCK STORAGE BACKEND (Para funcionamiento 100% offline / sin configurar Firebase) ---
 const getMockBookings = () => {
@@ -126,15 +131,91 @@ export const onAuthStateChangedCustom = (authObj, callback) => {
 
 export const crearReserva = async (booking) => {
   if (db) {
-    const docRef = await addDoc(collection(db, "bookings"), booking);
-    return docRef.id;
+    const bookingRef = doc(collection(db, "bookings"));
+    const dateKey = booking.dateKey || obtenerClaveFecha(booking.startDate);
+    const availabilityRef = doc(db, "blockedDates", dateKey);
+    await runTransaction(db, async (transaction) => {
+      const availability = await transaction.get(availabilityRef);
+      if (availability.exists()) {
+        throw new Error("La fecha ya está ocupada o bloqueada.");
+      }
+      transaction.set(bookingRef, { ...booking, dateKey });
+      // Publish only the date lock; keep customer details inside the protected booking.
+      transaction.set(availabilityRef, {
+        date: dateKey,
+        reason: "Reserva confirmada",
+        bookingId: bookingRef.id,
+        createdAt: Date.now()
+      });
+    });
+    return bookingRef.id;
   }
-  // Mock create booking
+
+  const dateKey = booking.dateKey || obtenerClaveFecha(booking.startDate);
+  const blocked = getMockBlockedDates();
+  if (blocked.some((item) => item.date === dateKey || item.id === dateKey)) {
+    throw new Error("La fecha ya está ocupada o bloqueada.");
+  }
   const bookings = getMockBookings();
-  const newBooking = { id: "booking-" + Date.now(), ...booking };
+  const newBooking = { id: "booking-" + Date.now(), ...booking, dateKey };
   bookings.push(newBooking);
   saveMockBookings(bookings);
+  blocked.push({
+    id: dateKey,
+    date: dateKey,
+    reason: "Reserva confirmada",
+    bookingId: newBooking.id
+  });
+  saveMockBlockedDates(blocked);
   return newBooking.id;
+};
+
+const normalizarRol = (role) =>
+  String(role || "").trim().toLowerCase() === "admin" ? "admin" : "client";
+
+export const normalizarPerfilesYObtenerClientes = async () => {
+  if (db) {
+    const snapshot = await getDocs(collection(db, "users"));
+    const profiles = snapshot.docs.map(userDoc => ({
+      id: userDoc.id,
+      ref: userDoc.ref,
+      data: userDoc.data()
+    }));
+    const profilesToNormalize = profiles.filter((profile) =>
+      profile.data.role !== normalizarRol(profile.data.role)
+    );
+
+    // Keep batches below Firestore's 500-write limit when repairing legacy profiles.
+    for (let offset = 0; offset < profilesToNormalize.length; offset += 450) {
+      const batch = writeBatch(db);
+      profilesToNormalize.slice(offset, offset + 450).forEach((profile) => {
+        batch.update(profile.ref, {
+          role: normalizarRol(profile.data.role),
+          updatedAt: Date.now()
+        });
+      });
+      await batch.commit();
+    }
+
+    return profiles
+      .filter(profile => normalizarRol(profile.data.role) === "client")
+      .map(({ id, data }) => ({ ...data, id, role: "client" }))
+      .sort((a, b) => `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`));
+  }
+
+  try {
+    const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
+    Object.keys(profiles).forEach((userId) => {
+      profiles[userId].role = normalizarRol(profiles[userId].role);
+    });
+    localStorage.setItem("rancho_mock_profiles", JSON.stringify(profiles));
+    return Object.entries(profiles)
+      .filter(([, profile]) => profile.role === "client")
+      .map(([id, profile]) => ({ id, ...profile }))
+      .sort((a, b) => `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`));
+  } catch {
+    return [];
+  }
 };
 
 export const obtenerReservas = async (userId) => {
@@ -150,42 +231,145 @@ export const obtenerReservas = async (userId) => {
 
 export const actualizarReserva = async (bookingId, data) => {
   if (db) {
-    await updateDoc(doc(db, "bookings", bookingId), data);
+    const bookingRef = doc(db, "bookings", bookingId);
+    await runTransaction(db, async (transaction) => {
+      const bookingSnapshot = await transaction.get(bookingRef);
+      if (!bookingSnapshot.exists()) {
+        throw new Error("No se encontró la reserva.");
+      }
+
+      const booking = bookingSnapshot.data();
+      const dateKey = booking.dateKey || obtenerClaveFecha(booking.startDate);
+      const availabilityRef = doc(db, "blockedDates", dateKey);
+      const needsAvailability = data.status === "CONFIRMADA" || data.status === "CANCELADA";
+      const availabilitySnapshot = needsAvailability
+        ? await transaction.get(availabilityRef)
+        : null;
+
+      if (data.status === "CONFIRMADA") {
+        if (availabilitySnapshot.exists() && availabilitySnapshot.data().bookingId !== bookingId) {
+          throw new Error("La fecha ya está ocupada o bloqueada.");
+        }
+        transaction.set(availabilityRef, {
+          date: dateKey,
+          reason: "Reserva confirmada",
+          bookingId,
+          createdAt: Date.now()
+        });
+      } else if (data.status === "CANCELADA"
+        && availabilitySnapshot.exists()
+        && availabilitySnapshot.data().bookingId === bookingId) {
+        // Release only this booking's lock; manual blocks and other bookings remain untouched.
+        transaction.delete(availabilityRef);
+      }
+
+      transaction.update(bookingRef, data);
+    });
     return;
   }
   const bookings = getMockBookings();
   const index = bookings.findIndex(b => b.id === bookingId);
   if (index !== -1) {
-    bookings[index] = { ...bookings[index], ...data };
+    const updatedBooking = { ...bookings[index], ...data };
+    const dateKey = updatedBooking.dateKey || obtenerClaveFecha(updatedBooking.startDate);
+    let blocked = getMockBlockedDates();
+    if (data.status === "CONFIRMADA") {
+      const existing = blocked.find((item) => item.date === dateKey || item.id === dateKey);
+      if (existing && existing.bookingId !== bookingId) {
+        throw new Error("La fecha ya está ocupada o bloqueada.");
+      }
+      if (!existing) {
+        blocked.push({ id: dateKey, date: dateKey, reason: "Reserva confirmada", bookingId });
+      }
+    } else if (data.status === "CANCELADA") {
+      blocked = blocked.filter(
+        (item) => item.date !== dateKey || item.bookingId !== bookingId
+      );
+    }
+    bookings[index] = updatedBooking;
     saveMockBookings(bookings);
+    saveMockBlockedDates(blocked);
   }
 };
 
-export const eliminarReserva = async (bookingId) => {
+export const obtenerPagosReserva = async (bookingId) => {
   if (db) {
-    await deleteDoc(doc(db, "bookings", bookingId));
-    return;
+    const snapshot = await getDocs(collection(db, "bookings", bookingId, "payments"));
+    return snapshot.docs.map(paymentDoc => ({ id: paymentDoc.id, ...paymentDoc.data() }));
   }
-  const bookings = getMockBookings().filter(b => b.id !== bookingId);
-  saveMockBookings(bookings);
+
+  try {
+    const payments = JSON.parse(localStorage.getItem("rancho_mock_payments") || "{}");
+    return payments[bookingId] || [];
+  } catch {
+    return [];
+  }
+};
+
+export const registrarPagoReserva = async (bookingId, payment) => {
+  if (!Number.isFinite(Number(payment.amountArs)) || Number(payment.amountArs) <= 0) {
+    throw new Error("El importe del pago debe ser mayor a cero.");
+  }
+
+  const paymentData = {
+    ...payment,
+    amountArs: Number(payment.amountArs),
+    createdAt: Date.now()
+  };
+
+  if (db) {
+    const paymentRef = await addDoc(collection(db, "bookings", bookingId, "payments"), paymentData);
+    return paymentRef.id;
+  }
+
+  const payments = JSON.parse(localStorage.getItem("rancho_mock_payments") || "{}");
+  const bookingPayments = payments[bookingId] || [];
+  const id = `payment-${Date.now()}`;
+  payments[bookingId] = [...bookingPayments, { id, ...paymentData }];
+  localStorage.setItem("rancho_mock_payments", JSON.stringify(payments));
+  return id;
 };
 
 export const bloquearFecha = async (dateId, reason) => {
   if (db) {
-    await setDoc(doc(db, "blockedDates", dateId), { date: dateId, reason, createdAt: new Date() });
+    const blockedRef = doc(db, "blockedDates", dateId);
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(blockedRef);
+      if (current.exists() && current.data().bookingId) {
+        throw new Error("Esta fecha pertenece a una reserva. Cancela la reserva para liberarla.");
+      }
+      transaction.set(blockedRef, { date: dateId, reason, createdAt: Date.now() });
+    });
     return;
   }
-  const blocked = getMockBlockedDates().filter(b => b.date !== dateId);
+  const allBlocked = getMockBlockedDates();
+  const current = allBlocked.find((item) => item.date === dateId || item.id === dateId);
+  if (current?.bookingId) {
+    throw new Error("Esta fecha pertenece a una reserva. Cancela la reserva para liberarla.");
+  }
+  const blocked = allBlocked.filter(b => b.date !== dateId);
   blocked.push({ id: dateId, date: dateId, reason });
   saveMockBlockedDates(blocked);
 };
 
 export const liberarFecha = async (dateId) => {
   if (db) {
-    await deleteDoc(doc(db, "blockedDates", dateId));
+    const blockedRef = doc(db, "blockedDates", dateId);
+    await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(blockedRef);
+      if (current.exists() && current.data().bookingId) {
+        throw new Error("Cancela la reserva asociada desde el listado para conservar su historial.");
+      }
+      transaction.delete(blockedRef);
+    });
     return;
   }
-  const blocked = getMockBlockedDates().filter(b => b.date !== dateId && b.id !== dateId);
+  const allBlocked = getMockBlockedDates();
+  const current = allBlocked.find((item) => item.date === dateId || item.id === dateId);
+  if (current?.bookingId) {
+    throw new Error("Cancela la reserva asociada desde el listado para conservar su historial.");
+  }
+  const blocked = allBlocked.filter(b => b.date !== dateId && b.id !== dateId);
   saveMockBlockedDates(blocked);
 };
 

@@ -41,7 +41,8 @@ La configuración publica `web-app/dist`, aplica las reglas de `firestore.rules`
 ### Características Accesibles
 - ✅ Calendario mensual interactivo
 - ✅ Login/Registro con Firebase Authentication
-- ✅ Reservas de fechas
+- ✅ Reservas cargadas y asignadas por administración
+- ✅ Vista de próximas reservas e historial de pagos para cada cliente
 - ✅ Panel de administración (usuarios con `role: "admin"` en Firestore)
 - ✅ Diseño responsive (móvil/desktop)
 
@@ -49,24 +50,28 @@ La configuración publica `web-app/dist`, aplica las reglas de `firestore.rules`
 
 ```
 elranchodecoco/
-├── package.json              # Dependencias: React, Firebase, Vite
-├── index.html                # Punto de entrada HTML
-├── vite.config.js            # Configuración de Vite
-├── src/
-│   ├── main.jsx              # Renderizado React
-│   ├── App.jsx               # Enrutamiento React Router
-│   ├── index.css             # Estilos personalizados
-│   ├── services/
-│   │   └── firebase.js       # Configuración Firebase Auth + Firestore
-│   ├── components/
-│   │   └── Layout.jsx        # Navbar + Router Outlet
-│   └── pages/
-│       ├── login.jsx         # Login y Registro
-│       ├── register.jsx      # Nueva cuenta de usuario
-│       ├── calendar.jsx      # Calendario cliente
-│       └── admin.jsx         # Panel administración
-├── firestore.rules           # Reglas de seguridad Firebase
-└── README.md                 # Esta documentación
+├── package.json              # Scripts que delegan al proyecto web
+├── firebase.json
+├── firestore.rules
+├── README_WEB.md
+└── web-app/
+    ├── package.json
+    ├── .env.example
+    ├── vite.config.js
+    └── src/
+        ├── App.jsx
+        ├── services/
+        │   └── firebase.js
+        ├── components/
+        │   └── Layout.jsx
+        └── pages/
+            ├── Home.jsx
+            ├── MyBookings.jsx
+            ├── admin.jsx
+            ├── adminSettings.jsx
+            ├── calendar.jsx
+            ├── login.jsx
+            └── register.jsx
 ```
 
 ## 🔐 Flujo Completo
@@ -77,8 +82,8 @@ elranchodecoco/
    - Perfil con `role: "admin"` → Accede a `/admin`
    - Los demás perfiles → Rol **CLIENTE** → Accede a `/calendar`
 4. **Experiencia Personalizada**:
-   - **Cliente**: Ve calendario, puede solicitar reservas (estado PENDIENTE)
-   - **Admin**: Ve todas las reservas, puede bloquear/liberar fechas, aprobar/rechazar
+   - **Cliente**: Consulta solo sus reservas asignadas, pagos e historial
+   - **Admin**: Carga y asigna reservas, informa pagos y gestiona su estado
 
 ## ⚙️ Configuración Obligatoria
 
@@ -115,8 +120,9 @@ Las reglas vienen preconfiguradas en el proyecto. Aplicarlas en Firebase Console
 - Reiniciar el servidor Vite después de editar `.env`. Con Firebase configurado, los errores de conexión no activan el modo demo local.
 
 **Reglas incluidas** (resumen):
-- Clientes: solo pueden CREATE/READ sus propias reservas
-- Admin (`users/{uid}.role == "admin"`): puede CREATE/UPDATE/DELETE operaciones administrativas
+- Clientes: solo pueden READ las reservas asignadas a su UID y sus pagos
+- Admin (`users/{uid}.role == "admin"`): puede crear/asignar y actualizar reservas, además de registrar pagos
+- Reservas y pagos no se eliminan para conservar el historial
 - Fechas bloqueadas: solo admin puede crear/borrar
 
 ## 🚀 Despliegue en Vercel (Paso a Paso)
@@ -166,10 +172,10 @@ npm run preview
 ### Para Clientes (Usuarios Normales)
 1. Visitar URL de la aplicación
 2. Si no tienen cuenta: hacer clic en "Registrarse"
-3. Ingresar correo/contraseña
-4. Ser redirigido automáticamente al calendario
-5. Ver fechas disponibles (verde) y reservarlas
-6. Ver reservas pendientes en su historial
+3. Crear/iniciar sesión con Google y completar sus datos de perfil
+4. Consultar el calendario y las tarifas
+5. Ver en "Mis Reservas" las reservas que el administrador haya asignado a su cuenta
+6. Consultar el estado de cada reserva, los pagos registrados y el historial de reservas pasadas o canceladas
 
 ### Para Administradores
 1. Iniciar sesión en la aplicación con la cuenta de Google que se promoverá a administrador.
@@ -177,10 +183,29 @@ npm run preview
 3. En Firestore, crear o editar `users/{UID}` y establecer `role` como `admin`.
 4. En `/admin/ajustes`, indicar el número de WhatsApp de contacto con el código de país y guardar.
 5. Cerrar y volver a iniciar sesión y acceder al panel `/admin`.
-6. Ver calendario, bloquear fechas y gestionar solicitudes de reserva.
+6. Buscar un cliente registrado, cargar una reserva y asignarla a su cuenta.
+7. Registrar los pagos recibidos y actualizar el estado de la reserva; las reservas canceladas o finalizadas permanecen en el historial.
 
 Los usuarios nuevos reciben `role: "client"` al guardar sus datos de perfil. La aplicación y las reglas impiden que se asignen a sí mismos el rol de administrador.
+Al abrir el panel, los perfiles existentes en `users` se normalizan: `admin` conserva ese rol y cualquier otro valor pasa a `client`.
 El número de contacto se guarda en `propertyConfig/contact` y se usa en los enlaces de WhatsApp de la portada y las consultas de reserva.
+
+### Cargar y asignar una reserva
+1. Iniciar sesión con una cuenta cuyo perfil en `users/{uid}` tenga `role: "admin"`.
+2. Abrir `/admin` y usar **Cargar y asignar reserva**.
+3. Seleccionar un cliente existente en Firestore, elegir fecha y horario de seis horas, ingresar el total y guardar.
+4. La reserva se crea como `CONFIRMADA` y se asigna usando el UID del perfil. El bloqueo público de disponibilidad se guarda en la misma transacción; contiene la fecha, no los datos personales del cliente.
+5. Si la fecha ya está reservada o bloqueada, el panel impide crear la reserva.
+
+Las cuentas de Firebase Authentication deben tener también un documento de perfil en `users/{uid}` para aparecer en el selector. Al cargar el panel, los roles se normalizan en Firestore en lotes: se conserva `admin` y los demás se cambian a `client`.
+
+### Registrar pagos y conservar el historial
+- Desde **Pagos** en una reserva, administración puede registrar pagos parciales o completos, con fecha, medio y nota opcional.
+- Cada pago se guarda en `bookings/{bookingId}/payments/{paymentId}`. El total pagado se calcula sumando los registros y el saldo se calcula desde el total acordado.
+- Los pagos se anotan manualmente; esta función no procesa cobros en línea.
+- Al cancelar o finalizar una reserva, el documento y sus pagos permanecen. La reserva cancelada libera únicamente el bloqueo que le pertenece.
+- El cliente consulta próximas reservas e historial en **Mis Reservas**. Las reglas permiten lectura solo al UID asignado o a administración; no permiten que el cliente cree, edite o elimine registros.
+- Si existen reservas confirmadas anteriores a esta versión, revisar y sincronizar sus fechas en `blockedDates` antes del despliegue para que aparezcan como ocupadas en el calendario.
 
 ## 🛠️ Personalización
 

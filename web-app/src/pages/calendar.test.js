@@ -51,6 +51,20 @@ describe("generarDiasDelMes", () => {
     expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("reservado");
   });
 
+  it("does not keep finalized bookings blocking availability", () => {
+    const days = generarDiasDelMes(month, [{
+      startDate: new Date(2026, 5, 12, 9).getTime(),
+      endDate: new Date(2026, 5, 12, 15).getTime(),
+      status: "FINALIZADA"
+    }], [], [], {
+      today,
+      isAdmin: true,
+      availabilityLoadedSuccessfully: true
+    });
+
+    expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("disponible");
+  });
+
   it("does not permit navigating before the current month, including across a year boundary", () => {
     expect(puedeNavegarAlMes(month, -1, today)).toBe(false);
     expect(puedeNavegarAlMes(month, 1, today)).toBe(true);
