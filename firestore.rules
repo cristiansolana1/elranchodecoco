@@ -45,9 +45,14 @@ service cloud.firestore {
         && request.resource.data.startDate is number
         && request.resource.data.endDate is number
         && request.resource.data.startDate < request.resource.data.endDate
-        && request.resource.data.numPeople is number
-        && request.resource.data.numPeople >= 1
-        && request.resource.data.numPeople <= 25
+        && (
+          !("numPeople" in request.resource.data)
+          || (
+            request.resource.data.numPeople is number
+            && request.resource.data.numPeople >= 1
+            && request.resource.data.numPeople <= 25
+          )
+        )
         && request.resource.data.notes is string
         && request.resource.data.notes.size() <= 500;
 
