@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.local
+dist/
+.vite/
+.gradle/
+coverage/
+.firebase/
+.idea/
+local.properties
+**/build/

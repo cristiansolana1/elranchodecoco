@@ -1,0 +1,67 @@
+// Firebase Security Rules for El Rancho de Coco
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin";
+    }
+
+    // --- USERS ---
+    match /users/{userId} {
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create: if isAdmin() || (
+        request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(["role", "firstName", "lastName", "whatsapp", "updatedAt"])
+        && request.resource.data.role == "client"
+      );
+      allow update: if isAdmin() || (
+        request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["role", "firstName", "lastName", "whatsapp", "updatedAt"])
+        && (
+          request.resource.data.role == resource.data.role
+          || (!("role" in resource.data) && request.resource.data.role == "client")
+        )
+      );
+      allow delete: if false;
+    }
+
+    // --- PROPERTY CONFIG ---
+    match /propertyConfig/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // --- BOOKINGS ---
+    match /bookings/{bookingId} {
+      allow create: if request.auth != null
+        && request.auth.uid == request.resource.data.userId
+        && request.resource.data.status == "PENDIENTE"
+        && request.resource.data.propertyId is string
+        && request.resource.data.startDate is number
+        && request.resource.data.endDate is number
+        && request.resource.data.startDate < request.resource.data.endDate
+        && request.resource.data.numPeople is number
+        && request.resource.data.numPeople >= 1
+        && request.resource.data.numPeople <= 25
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 500;
+
+      allow read: if request.auth != null
+        && (request.auth.uid == resource.data.userId || isAdmin());
+
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // --- BLOCKED DATES ---
+    match /blockedDates/{blockedDateId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
