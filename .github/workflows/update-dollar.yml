@@ -17,9 +17,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
 
       - name: Instalar dependencias para script cron
-        run: npm install firebase-admin
+        run: npm ci
 
       - name: Ejecutar actualización del dólar
         env:
