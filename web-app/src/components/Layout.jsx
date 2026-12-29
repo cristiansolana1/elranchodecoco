@@ -18,15 +18,15 @@ const Layout = () => {
   };
 
   const isAdmin = user?.role === "admin";
-  const isHome = location.pathname === "/";
-  const isCalendar = location.pathname === "/calendar";
+  const isDisponibilidad = location.pathname === "/" || location.pathname === "/calendar";
+  const isMisReservas = location.pathname === "/mis-reservas";
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
       {/* Top Navigation Bar */}
       <nav className="bg-white sticky top-0 z-50 shadow-sm border-b border-gray-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-18">
+          <div className="flex items-center justify-between h-16">
 
             {/* Logo & Brand */}
             <div className="flex items-center gap-8">
@@ -48,16 +48,20 @@ const Layout = () => {
               <div className="hidden md:flex items-center gap-2 text-sm font-bold">
                 <Link
                   to="/"
-                  className={`px-3.5 py-2 rounded-xl transition-colors ${isHome ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
+                  className={`px-3.5 py-2 rounded-xl transition-colors ${isDisponibilidad ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
                 >
-                  Inicio
+                  📅 Disponibilidad
                 </Link>
-                <Link
-                  to="/calendar"
-                  className={`px-3.5 py-2 rounded-xl transition-colors ${isCalendar ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
-                >
-                  Disponibilidad
-                </Link>
+
+                {user && (
+                  <Link
+                    to="/mis-reservas"
+                    className={`px-3.5 py-2 rounded-xl transition-colors ${isMisReservas ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
+                  >
+                    📋 Mis Solicitudes
+                  </Link>
+                )}
+
                 {isAdmin && (
                   <>
                     <Link
@@ -144,17 +148,21 @@ const Layout = () => {
             <Link
               to="/"
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-2.5 rounded-xl font-bold text-sm text-gray-800 hover:bg-purple-50 hover:text-purple-900"
+              className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${isDisponibilidad ? 'bg-purple-50 text-purple-900' : 'text-gray-800 hover:bg-purple-50'}`}
             >
-              🏠 Inicio
+              📅 Disponibilidad y Tarifas
             </Link>
-            <Link
-              to="/calendar"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-2.5 rounded-xl font-bold text-sm text-gray-800 hover:bg-purple-50 hover:text-purple-900"
-            >
-              📅 Disponibilidad y Calendario
-            </Link>
+
+            {user && (
+              <Link
+                to="/mis-reservas"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${isMisReservas ? 'bg-purple-50 text-purple-900' : 'text-gray-800 hover:bg-purple-50'}`}
+              >
+                📋 Mis Solicitudes
+              </Link>
+            )}
+
             {isAdmin && (
               <>
                 <Link
@@ -214,7 +222,7 @@ const Layout = () => {
       </nav>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto flex-1 w-full p-4 sm:p-6 lg:p-8">
+      <main className="max-w-5xl mx-auto flex-1 w-full p-3 sm:p-5 lg:p-6">
         <Outlet />
       </main>
 

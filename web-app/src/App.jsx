@@ -5,6 +5,7 @@ import Login from "./pages/login";
 import Register from "./pages/register";
 import Home from "./pages/Home";
 import Calendar from "./pages/calendar";
+import MyBookings from "./pages/MyBookings";
 import Admin from "./pages/admin";
 import AdminSettings from "./pages/adminSettings";
 import Layout from "./components/Layout";
@@ -18,6 +19,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/calendar" element={<Calendar />} />
+            <Route path="/mis-reservas" element={<MyBookings />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/admin/ajustes" element={<AdminSettings />} />
             <Route path="/" element={<Home />} />

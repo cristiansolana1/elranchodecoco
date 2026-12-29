@@ -48,8 +48,14 @@ export function formatARS(amount) {
 export function calcularPresupuesto(fechaInput, options = {}) {
   const {
     bnaRate = CONFIG_BASE.bnaDollarRate,
+    baseRentUsd = CONFIG_BASE.baseRentUsd,
+    cleaningFeeUsd = CONFIG_BASE.cleaningFeeUsd,
+    depositRegularArs = CONFIG_BASE.depositRegularArs,
+    depositFiestasArs = CONFIG_BASE.depositFiestasArs,
+    minRentFloorUsd = CONFIG_BASE.minRentFloorUsd,
     inquiriesCount = 0,
-    hasInquiriesLessThan7Days = false
+    hasInquiriesLessThan7Days = false,
+    todayOverride = null
   } = options;
 
   let fecha;
@@ -74,7 +80,7 @@ export function calcularPresupuesto(fechaInput, options = {}) {
   let categoriaNombre = "Temporada Media";
   let esFiestaEspecial = false;
   let permiteHoraExtra = true;
-  let depositArs = CONFIG_BASE.depositRegularArs;
+  let depositArs = depositRegularArs;
 
   if (mmdd === "12-25" || mmdd === "01-01") {
     // Súper Pico Fiestas
@@ -82,14 +88,14 @@ export function calcularPresupuesto(fechaInput, options = {}) {
     categoriaNombre = "Súper Pico Fiestas";
     esFiestaEspecial = true;
     permiteHoraExtra = false;
-    depositArs = CONFIG_BASE.depositFiestasArs;
+    depositArs = depositFiestasArs;
   } else if (mmdd === "12-24" || mmdd === "12-31") {
     // Súper Pico Vísperas
     seasonFactor = 1.75; // +75%
     categoriaNombre = "Súper Pico Vísperas";
     esFiestaEspecial = true;
     permiteHoraExtra = false;
-    depositArs = CONFIG_BASE.depositFiestasArs;
+    depositArs = depositFiestasArs;
   } else if (mes === 12 || mes === 1 || mes === 2) {
     // Verano
     if (esFinde || esFeriado) {
@@ -119,7 +125,17 @@ export function calcularPresupuesto(fechaInput, options = {}) {
   let validityHours = 48;
 
   if (!esFiestaEspecial) {
-    const hoy = new Date();
+    let hoy;
+    if (todayOverride) {
+      if (typeof todayOverride === "string" && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)) {
+        const [y, m, d] = todayOverride.split("-").map(Number);
+        hoy = new Date(y, m - 1, d);
+      } else {
+        hoy = new Date(todayOverride);
+      }
+    } else {
+      hoy = new Date();
+    }
     hoy.setHours(0,0,0,0);
     const fechaEvento = new Date(fecha);
     fechaEvento.setHours(0,0,0,0);
@@ -144,13 +160,13 @@ export function calcularPresupuesto(fechaInput, options = {}) {
   }
 
   // 3. Aplicar Fórmula de Alquiler en USD y Tope Mínimo (-50%)
-  const rawRentUsd = CONFIG_BASE.baseRentUsd * seasonFactor * leadTimeFactor;
-  const rentUsd = Math.max(rawRentUsd, CONFIG_BASE.minRentFloorUsd);
-  const totalUsd = rentUsd + CONFIG_BASE.cleaningFeeUsd;
+  const rawRentUsd = baseRentUsd * seasonFactor * leadTimeFactor;
+  const rentUsd = Math.max(rawRentUsd, minRentFloorUsd);
+  const totalUsd = rentUsd + cleaningFeeUsd;
 
   // 4. Conversión a ARS y Redondeo MROUND(total, 5000)
   const rawTotalArs = totalUsd * bnaRate;
-  const totalArs = Math.round(rawTotalArs / CONFIG_BASE.roundingTotalArs) * CONFIG_BASE.roundingTotalArs;
+  const totalArs = Math.floor(rawTotalArs / CONFIG_BASE.roundingTotalArs + 0.5) * CONFIG_BASE.roundingTotalArs;
   const balanceArs = Math.max(0, totalArs - depositArs);
 
   // 5. Hora Extra Opcional (20% del valor hora, redondeado a $1.000)
@@ -158,7 +174,7 @@ export function calcularPresupuesto(fechaInput, options = {}) {
   if (permiteHoraExtra) {
     const hourlyRentUsd = rentUsd / 6;
     const rawExtraHrArs = (hourlyRentUsd * 0.20) * bnaRate;
-    extraHourArs = Math.round(rawExtraHrArs / CONFIG_BASE.roundingExtraHrArs) * CONFIG_BASE.roundingExtraHrArs;
+    extraHourArs = Math.floor(rawExtraHrArs / CONFIG_BASE.roundingExtraHrArs + 0.5) * CONFIG_BASE.roundingExtraHrArs;
   }
 
   // Formato ISO de la fecha

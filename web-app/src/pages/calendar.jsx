@@ -2,12 +2,14 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import {
-  crearReserva,
   obtenerReservas,
   bloquearFecha,
   liberarFecha,
   obtenerFechasBloqueadas,
-  obtenerNumeroWhatsApp
+  obtenerNumeroWhatsApp,
+  registrarConsultaWhatsApp,
+  obtenerConfigDolar,
+  obtenerConfiguracionNegocio
 } from "../services/firebase";
 import { obtenerEventosGoogleCalendar } from "../services/googleCalendar";
 import {
@@ -57,7 +59,18 @@ export function generarDiasDelMes(
   reservasList = [],
   fechasBloqueadasList = [],
   googleEventsList = [],
-  { isAdmin = false, availabilityLoadedSuccessfully = false, today = new Date() } = {}
+  {
+    isAdmin = false,
+    isAuthenticatedUser = false,
+    availabilityLoadedSuccessfully = false,
+    today = new Date(),
+    bnaRate = CONFIG_BASE.bnaDollarRate,
+    baseRentUsd = CONFIG_BASE.baseRentUsd,
+    cleaningFeeUsd = CONFIG_BASE.cleaningFeeUsd,
+    depositRegularArs = CONFIG_BASE.depositRegularArs,
+    depositFiestasArs = CONFIG_BASE.depositFiestasArs,
+    minRentFloorUsd = CONFIG_BASE.minRentFloorUsd
+  } = {}
 ) {
   const año = fechaBase.getFullYear();
   const mes = fechaBase.getMonth();
@@ -109,6 +122,18 @@ export function generarDiasDelMes(
       estado = "consultar";
     }
 
+    let presupuestoDia = null;
+    if (isAuthenticatedUser && (estado === "disponible" || estado === "consultar")) {
+      presupuestoDia = calcularPresupuesto(fechaObj, {
+        bnaRate,
+        baseRentUsd,
+        cleaningFeeUsd,
+        depositRegularArs,
+        depositFiestasArs,
+        minRentFloorUsd
+      });
+    }
+
     dias.push({
       dia: d,
       fecha: key,
@@ -117,7 +142,8 @@ export function generarDiasDelMes(
       fuente,
       gEvent: gEventRelacionado,
       reserva: reservaRelacionada,
-      isToday: key === hoyStr
+      isToday: key === hoyStr,
+      presupuesto: presupuestoDia
     });
   }
 
@@ -136,6 +162,15 @@ const Calendar = ({ showHeader = true }) => {
   const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
   const [googleEvents, setGoogleEvents] = useState([]);
   const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
+  const [bnaRate, setBnaRate] = useState(CONFIG_BASE.bnaDollarRate);
+  const [pricingConfig, setPricingConfig] = useState({
+    baseRentUsd: CONFIG_BASE.baseRentUsd,
+    cleaningFeeUsd: CONFIG_BASE.cleaningFeeUsd,
+    depositRegularArs: CONFIG_BASE.depositRegularArs,
+    depositFiestasArs: CONFIG_BASE.depositFiestasArs,
+    minRentFloorUsd: CONFIG_BASE.minRentFloorUsd
+  });
+
   // Formulario de reserva & presupuesto dinámico
   const [notes, setNotes] = useState("");
   const [presupuestoActual, setPresupuestoActual] = useState(null);
@@ -154,6 +189,26 @@ const Calendar = ({ showHeader = true }) => {
       })
       .catch((error) => {
         console.error("No se pudo cargar el número de WhatsApp:", error);
+      });
+
+    obtenerConfigDolar()
+      .then((config) => {
+        if (active && config && config.promedioCalculado) {
+          setBnaRate(config.promedioCalculado);
+        }
+      })
+      .catch((error) => {
+        console.error("No se pudo cargar la configuración del dólar:", error);
+      });
+
+    obtenerConfiguracionNegocio()
+      .then((pricing) => {
+        if (active && pricing) {
+          setPricingConfig((prev) => ({ ...prev, ...pricing }));
+        }
+      })
+      .catch((error) => {
+        console.error("No se pudo cargar la configuración de precios:", error);
       });
 
     return () => {
@@ -206,14 +261,17 @@ const Calendar = ({ showHeader = true }) => {
   useEffect(() => {
     const nuevosDias = generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents, {
       isAdmin,
+      isAuthenticatedUser: !!user && !isAdmin,
       availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
-      today: hoyActual
+      today: hoyActual,
+      bnaRate,
+      ...pricingConfig
     });
     setDiasMes(nuevosDias);
     setSeleccionado((current) =>
       current ? nuevosDias.find((day) => day?.fecha === current.fecha) || null : null
     );
-  }, [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, loadingAvailability, availabilityError, hoyActual]);
+  }, [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, user, loadingAvailability, availabilityError, hoyActual, bnaRate, pricingConfig]);
 
   useEffect(() => {
     if (authLoading || loadingAvailability) return;
@@ -242,12 +300,12 @@ const Calendar = ({ showHeader = true }) => {
   // Actualizar presupuesto al seleccionar fecha
   useEffect(() => {
     if (seleccionado && seleccionado.fechaObj) {
-      const presupuesto = calcularPresupuesto(seleccionado.fechaObj);
+      const presupuesto = calcularPresupuesto(seleccionado.fechaObj, { bnaRate, ...pricingConfig });
       setPresupuestoActual(presupuesto);
     } else {
       setPresupuestoActual(null);
     }
-  }, [seleccionado]);
+  }, [seleccionado, bnaRate, pricingConfig]);
 
   const cambiarMes = (offset) => {
     if (!puedeNavegarAlMes(mesActual, offset)) return;
@@ -320,40 +378,15 @@ const Calendar = ({ showHeader = true }) => {
     setMensajeStatus("");
   };
 
-  const handleSolicitarReserva = async (e) => {
-    e.preventDefault();
-    if (!user) {
-      setMensajeStatus("Debes iniciar sesión para solicitar una reserva.");
-      return;
-    }
-    if (!seleccionado || !presupuestoActual) return;
-    if (seleccionado.isPast || seleccionado.estado === "desconocido") return;
-
-    setLoadingAction(true);
+  const handleWhatsAppClick = async (presupuesto) => {
+    if (!presupuesto) return;
     try {
-      await crearReserva({
-        userId: user.uid,
-        userEmail: user.email,
-        propertyId: "elranchodecoco",
-        startDate: seleccionado.fechaObj.getTime(),
-        endDate: seleccionado.fechaObj.getTime() + (6 * 60 * 60 * 1000), // Bloque 6hs
-        notes: notes.trim(),
-        totalArs: presupuestoActual.totalArs,
-        depositArs: presupuestoActual.depositArs,
-        balanceArs: presupuestoActual.balanceArs,
-        status: "PENDIENTE",
-        createdAt: new Date().getTime()
-      });
-
-      setMensajeStatus("Solicitud registrada. Te confirmaremos la fecha.");
-      setNotes("");
-      await cargarDatos();
+      await registrarConsultaWhatsApp(presupuesto.fechaIso);
     } catch (err) {
-      console.error(err);
-      setMensajeStatus("Error al solicitar reserva: " + err.message);
-    } finally {
-      setLoadingAction(false);
+      console.error("Error al registrar consulta WhatsApp:", err);
     }
+    const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber);
+    window.open(url, "_blank");
   };
 
   const handleToggleBloqueoAdmin = async () => {
@@ -380,23 +413,39 @@ const Calendar = ({ showHeader = true }) => {
   const mesAnteriorDeshabilitado = !puedeNavegarAlMes(mesActual, -1, hoyActual);
 
   return (
-    <div className="p-4 max-w-4xl mx-auto space-y-6">
+    <div className="p-2 sm:p-4 max-w-4xl mx-auto space-y-4">
       {/* Header opcional */}
       {showHeader && (
-        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-          <div>
-            <span className="text-xs font-bold tracking-wider text-purple-700 uppercase bg-purple-50 px-2.5 py-1 rounded-full">
-              Salón de Eventos
-            </span>
-            <h1 className="text-2xl font-black text-gray-900 mt-2">El Rancho de Coco</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              Alquiler diurno (09:00 a 21:00 hs) • Pileta, quincho y parrillas en Ledesma, Jujuy
-            </p>
-          </div>
+        <header className="bg-white p-4 rounded-2xl shadow-xs border border-gray-100">
+          <h1 className="text-xl font-bold text-gray-900">Calendario de Disponibilidad</h1>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Alquiler diurno (09:00 a 21:00 hs) • Pileta, quincho y parrillas en Ledesma
+          </p>
         </header>
       )}
 
       <>
+        {/* Indicador de Urgencia / Alta Ocupación Dinámico */}
+        {(() => {
+          const validDays = diasMes.filter(d => d !== null);
+          const occupiedDays = validDays.filter(d => d.estado === "reservado" || d.estado === "bloqueado");
+          const occupancy = validDays.length > 0 ? (occupiedDays.length / validDays.length) * 100 : 0;
+          if (occupancy >= 40) {
+            return (
+              <div className="bg-gradient-to-r from-amber-500 to-orange-600 text-white p-3.5 px-4 rounded-2xl shadow-md flex items-center justify-between gap-3 text-xs sm:text-sm font-bold animate-fade-in">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-lg">🔥</span>
+                  <span>¡Alta demanda este mes! Ya hay un {Math.round(occupancy)}% de ocupación. Quedan pocos días libres.</span>
+                </div>
+                <span className="bg-white/25 px-2.5 py-1 rounded-xl text-[11px] uppercase tracking-wider shrink-0 hidden sm:inline-block">
+                  Reserva anticipada
+                </span>
+              </div>
+            );
+          }
+          return null;
+        })()}
+
       {/* Navegación de Meses + Ir a Hoy */}
         <div className="flex flex-wrap items-center justify-between bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
             <button
@@ -420,7 +469,12 @@ const Calendar = ({ showHeader = true }) => {
               >
                 Hoy
               </button>
-        </div>
+              {loadingAvailability && (
+                <span className="text-[11px] text-purple-600 font-semibold animate-pulse hidden sm:inline-block">
+                  Sincronizando...
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => cambiarMes(1)}
@@ -431,26 +485,17 @@ const Calendar = ({ showHeader = true }) => {
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-live="polite">
-            <p role="status" className="text-sm text-gray-600">
-              {loadingAvailability
-                ? "Consultando fechas..."
-                : isAdmin
-                  ? "Disponibilidad actualizada."
-                  : "Las fechas requieren confirmación."}
-            </p>
-            <button
-              type="button"
-              onClick={cargarDatos}
-              disabled={loadingAvailability}
-              className="min-h-11 px-4 rounded-xl border border-purple-200 text-purple-800 font-bold text-sm hover:bg-purple-50 disabled:opacity-50"
-            >
-              {loadingAvailability ? "Actualizando..." : "Actualizar disponibilidad"}
-            </button>
-          </div>
           {availabilityError && (
-            <div role="alert" className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-sm">
-              {availabilityError} Las fechas sin verificar no se muestran como disponibles.
+            <div role="alert" className="p-3.5 px-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>⚠️ {availabilityError} Las fechas sin verificar no se muestran como disponibles.</span>
+              <button
+                type="button"
+                onClick={cargarDatos}
+                disabled={loadingAvailability}
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-xs transition-colors"
+              >
+                {loadingAvailability ? "Reintentando..." : "Reintentar conexión"}
+              </button>
             </div>
           )}
 
@@ -487,53 +532,95 @@ const Calendar = ({ showHeader = true }) => {
             </div>
 
             <div className="grid grid-cols-7 gap-1 sm:gap-2" style={{ minHeight: "300px" }}>
-              {diasMes.map((diaItem, index) => {
-                if (!diaItem) {
-                  return <div key={`empty-${index}`} aria-hidden="true" className="bg-gray-50/50 rounded-xl h-12 sm:h-14"></div>;
-                }
+              {(() => {
+                // Calcular rangos de precios del mes actual para el mapa de calor relativo
+                const validPrices = diasMes.filter(d => d && d.presupuesto).map(d => d.presupuesto.totalArs);
+                const minPrice = validPrices.length ? Math.min(...validPrices) : 0;
+                const maxPrice = validPrices.length ? Math.max(...validPrices) : 0;
+                const priceRange = maxPrice - minPrice;
 
-                const isSelected = seleccionado?.fecha === diaItem.fecha;
-                const estadoVisible = obtenerEstadoVisible(diaItem.estado);
-                const bgClass = {
-                  disponible: "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950",
-                  reservado: "bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-950",
-                  bloqueado: "bg-gray-100 border-gray-300 text-gray-700"
-                }[estadoVisible];
-                const fechaLegible = diaItem.fechaObj.toLocaleDateString("es-AR", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric"
+                return diasMes.map((diaItem, index) => {
+                  if (!diaItem) {
+                    return <div key={`empty-${index}`} aria-hidden="true" className="bg-gray-50/50 rounded-xl h-12 sm:h-14"></div>;
+                  }
+
+                  const isSelected = seleccionado?.fecha === diaItem.fecha;
+                  const estadoVisible = obtenerEstadoVisible(diaItem.estado);
+
+                  let bgClass = {
+                    disponible: "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950",
+                    reservado: "bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-950",
+                    bloqueado: "bg-gray-100 border-gray-300 text-gray-700"
+                  }[estadoVisible];
+
+                  // Mapa de calor térmico relativo y dinámico para el mes
+                  if (user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible") {
+                    const total = diaItem.presupuesto.totalArs;
+                    if (priceRange > 0) {
+                      const ratio = (total - minPrice) / priceRange;
+                      if (ratio <= 0.33) {
+                        bgClass = "bg-emerald-100 hover:bg-emerald-200 border-emerald-400 text-emerald-950"; // Económico
+                      } else if (ratio <= 0.66) {
+                        bgClass = "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950"; // Estándar
+                      } else {
+                        bgClass = "bg-orange-100 hover:bg-orange-200 border-orange-300 text-orange-950"; // Pico / Alto
+                      }
+                    }
+                  }
+
+                  const fechaLegible = diaItem.fechaObj.toLocaleDateString("es-AR", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric"
+                  });
+
+                  return (
+                    <div key={diaItem.fecha} className="relative group">
+                      <button
+                        type="button"
+                        ref={(element) => {
+                          if (element) dayButtonRefs.current.set(diaItem.fecha, element);
+                          else dayButtonRefs.current.delete(diaItem.fecha);
+                        }}
+                        onClick={() => handleSeleccionar(diaItem)}
+                        onKeyDown={(event) => handleNavegacionTeclado(event, diaItem)}
+                        aria-label={`${fechaLegible}: ${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? `, precio estimado ${diaItem.presupuesto.totalArsFormatted}` : ""}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
+                        title={`${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? ` - ${diaItem.presupuesto.totalArsFormatted}` : ""}`}
+                        aria-pressed={isSelected}
+                        aria-describedby="calendar-keyboard-help"
+                        className={`w-full min-w-0 h-14 sm:h-16 border rounded-xl flex flex-col items-center justify-center p-1 relative transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 ${bgClass} ${isSelected ? 'ring-2 ring-purple-700 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-700' : ''}`}
+                      >
+                        <span className="text-xs sm:text-sm font-bold">{diaItem.dia}</span>
+                        {user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible" ? (
+                          <span className="text-[9px] sm:text-[10px] font-black text-purple-950 bg-white/95 px-1.5 py-0.5 rounded-md shadow-2xs mt-0.5">
+                            ${Math.round(diaItem.presupuesto.totalArs / 1000)}k
+                          </span>
+                        ) : (
+                          <span aria-hidden="true" className="text-[8px] sm:text-[9px] font-semibold text-gray-500 mt-0.5">
+                            {etiquetasCortasEstado[estadoVisible]}
+                          </span>
+                        )}
+                        {diaItem.isToday && (
+                          <span aria-hidden="true" className="absolute top-0.5 right-1 text-[7px] font-black uppercase">
+                            Hoy
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Tooltip flotante en Desktop (Hover Preview) */}
+                      {user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible" && (
+                        <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden sm:group-hover:block z-50 w-44 p-2 bg-gray-900/95 backdrop-blur-xs text-white text-xs rounded-xl shadow-2xl pointer-events-none text-center border border-gray-700">
+                          <p className="font-bold text-emerald-300 text-sm">{diaItem.presupuesto.totalArsFormatted}</p>
+                          <p className="text-[10px] text-gray-300 capitalize mt-0.5 truncate">{diaItem.presupuesto.categoriaNombre}</p>
+                          <p className="text-[9px] text-purple-300 mt-1 font-medium">Click para seleccionar</p>
+                          <div className="absolute top-full left-1/2 transform -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-900"></div>
+                        </div>
+                      )}
+                    </div>
+                  );
                 });
-
-                return (
-                  <button
-                    key={diaItem.fecha}
-                    type="button"
-                    ref={(element) => {
-                      if (element) dayButtonRefs.current.set(diaItem.fecha, element);
-                      else dayButtonRefs.current.delete(diaItem.fecha);
-                    }}
-                    onClick={() => handleSeleccionar(diaItem)}
-                    onKeyDown={(event) => handleNavegacionTeclado(event, diaItem)}
-                    aria-label={`${fechaLegible}: ${etiquetasEstado[estadoVisible]}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
-                    title={etiquetasEstado[estadoVisible]}
-                    aria-pressed={isSelected}
-                    aria-describedby="calendar-keyboard-help"
-                    className={`min-w-0 h-12 sm:h-14 border rounded-xl flex flex-col items-center justify-center relative transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 ${bgClass} ${isSelected ? 'ring-2 ring-purple-700 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-700' : ''}`}
-                  >
-                    <span className="text-sm font-bold">{diaItem.dia}</span>
-                    <span aria-hidden="true" className="max-w-full truncate px-0.5 text-[8px] sm:text-[9px] font-bold">
-                      {etiquetasCortasEstado[estadoVisible]}
-                    </span>
-                    {diaItem.isToday && (
-                      <span aria-hidden="true" className="absolute top-0.5 right-1 text-[7px] font-black uppercase">
-                        Hoy
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              })()}
             </div>
           </div>
           </div>
@@ -563,7 +650,7 @@ const Calendar = ({ showHeader = true }) => {
               </div>
 
               {/* Desglose Limpio de Precios (Regla de Oro: Sin porcentajes ni fórmulas) */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-100 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-100 text-sm">
                 <div>
                   <span className="text-xs text-gray-500 block font-medium">Seña / Depósito de Garantía</span>
                   <span className="font-bold text-gray-800 text-base">{presupuestoActual.depositArsFormatted}</span>
@@ -578,6 +665,19 @@ const Calendar = ({ showHeader = true }) => {
                   <span className="text-xs text-gray-500 block font-medium">Validez del presupuesto</span>
                   <span className="font-bold text-purple-700 text-base">{presupuestoActual.validityHours} horas</span>
                   <span className="text-[11px] text-gray-400 block">Para confirmar la seña</span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500 block font-medium">Hora extra opcional</span>
+                  <span className="font-bold text-gray-800 text-base">
+                    {presupuestoActual.permiteHoraExtra
+                      ? `${presupuestoActual.extraHourArsFormatted} por hora`
+                      : "No disponible"}
+                  </span>
+                  <span className="text-[11px] text-gray-400 block">
+                    {presupuestoActual.permiteHoraExtra
+                      ? "Importe adicional, no incluido en el total"
+                      : "No disponible para esta fecha"}
+                  </span>
                 </div>
               </div>
 
@@ -647,6 +747,10 @@ const Calendar = ({ showHeader = true }) => {
                       href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleWhatsAppClick(presupuestoActual);
+                      }}
                       className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
                     >
                       Consultar por WhatsApp
@@ -667,6 +771,10 @@ const Calendar = ({ showHeader = true }) => {
                       href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleWhatsAppClick(presupuestoActual);
+                      }}
                       className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
                     >
                       Consultar por WhatsApp
@@ -674,10 +782,10 @@ const Calendar = ({ showHeader = true }) => {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleSolicitarReserva} className="space-y-4 max-w-lg">
+                <div className="space-y-4 max-w-lg">
                   {seleccionado.estado === "consultar" && (
                     <p className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 text-sm">
-                      Las reservas de otros clientes son privadas. Confirmaremos la disponibilidad al revisar tu solicitud; enviarla no reserva la fecha.
+                      Consulta la disponibilidad y coordina tu reserva directamente por WhatsApp con el presupuesto generado.
                     </p>
                   )}
                   <div>
@@ -696,28 +804,55 @@ const Calendar = ({ showHeader = true }) => {
                     <p className="mt-1 text-xs text-gray-500">{notes.length}/500 caracteres</p>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                    <button
-                      type="submit"
-                      disabled={loadingAction || loadingAvailability}
-                      className="flex-1 min-h-11 px-5 py-3 bg-purple-700 text-white font-bold text-sm rounded-xl hover:bg-purple-800 transition-colors shadow-sm disabled:opacity-50"
-                    >
-                      {loadingAction ? "Enviando..." : "Solicitar fecha (pendiente de confirmación)"}
-                    </button>
+                  <div className="pt-2">
                     <a
                       href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 min-h-11 px-5 py-3 bg-emerald-700 text-white font-bold text-sm rounded-xl hover:bg-emerald-800 transition-colors shadow-sm text-center flex items-center justify-center gap-2"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleWhatsAppClick(presupuestoActual);
+                      }}
+                      className="w-full min-h-11 px-5 py-3.5 bg-emerald-700 text-white font-bold text-sm rounded-xl hover:bg-emerald-800 transition-colors shadow-sm text-center flex items-center justify-center gap-2"
                     >
-                      💬 Consultar por WhatsApp
+                      💬 Consultar por WhatsApp con Presupuesto
                     </a>
                   </div>
-                </form>
+                </div>
               )}
             </div>
           )}
       </>
+
+      {/* Barra Flotante Fija (Sticky Bottom Bar) para Móviles al Seleccionar Fecha */}
+      {seleccionado && presupuestoActual && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-purple-200 p-3 px-4 shadow-2xl sm:hidden flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] text-gray-500 block uppercase font-bold">Fecha Seleccionada</span>
+            <span className="text-xs font-black text-gray-900 capitalize truncate block max-w-[160px]">
+              {presupuestoActual.fechaLegible}
+            </span>
+            <span className="text-sm font-black text-purple-900 block">
+              {presupuestoActual.totalArsFormatted}
+            </span>
+          </div>
+          <div>
+            <a
+              href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.preventDefault();
+                handleWhatsAppClick(presupuestoActual);
+              }}
+              aria-label="Consultar por WhatsApp"
+              className="px-4 py-2.5 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5"
+            >
+              💬 Consultar por WhatsApp
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

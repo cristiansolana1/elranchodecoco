@@ -239,6 +239,58 @@ export const guardarLinkCalendario = async (calendarUrl) => {
   localStorage.setItem("rancho_mock_calendar_url", calendarUrl);
 };
 
+export const obtenerConfigDolar = async () => {
+  if (db) {
+    const snapshot = await getDoc(doc(db, "propertyConfig", "dollar"));
+    if (!snapshot.exists()) return null;
+    return snapshot.data();
+  }
+  try {
+    const data = localStorage.getItem("rancho_mock_dollar_config");
+    return data ? JSON.parse(data) : null;
+  } catch { return null; }
+};
+
+export const guardarConfigDolar = async (dollarConfig) => {
+  if (db) {
+    await setDoc(doc(db, "propertyConfig", "dollar"), {
+      ...dollarConfig,
+      updatedAt: new Date().getTime()
+    }, { merge: true });
+    return;
+  }
+  localStorage.setItem("rancho_mock_dollar_config", JSON.stringify({
+    ...dollarConfig,
+    updatedAt: new Date().getTime()
+  }));
+};
+
+export const obtenerConfiguracionNegocio = async () => {
+  if (db) {
+    const snapshot = await getDoc(doc(db, "propertyConfig", "pricing"));
+    if (!snapshot.exists()) return null;
+    return snapshot.data();
+  }
+  try {
+    const data = localStorage.getItem("rancho_mock_pricing_config");
+    return data ? JSON.parse(data) : null;
+  } catch { return null; }
+};
+
+export const guardarConfiguracionNegocio = async (pricingConfig) => {
+  if (db) {
+    await setDoc(doc(db, "propertyConfig", "pricing"), {
+      ...pricingConfig,
+      updatedAt: new Date().getTime()
+    }, { merge: true });
+    return;
+  }
+  localStorage.setItem("rancho_mock_pricing_config", JSON.stringify({
+    ...pricingConfig,
+    updatedAt: new Date().getTime()
+  }));
+};
+
 export const guardarPerfilUsuario = async (userId, profileData) => {
   if (db) {
     const profileRef = doc(db, "users", userId);
@@ -275,4 +327,30 @@ export const obtenerPerfilUsuario = async (userId) => {
     return null;
   }
 };
+
+export const registrarConsultaWhatsApp = async (dateKey) => {
+  if (db) {
+    try {
+      const ref = doc(db, "inquiries", dateKey);
+      const snap = await getDoc(ref);
+      const currentCount = snap.exists() ? (snap.data().count || 0) : 0;
+      await setDoc(ref, {
+        date: dateKey,
+        count: currentCount + 1
+      }, { merge: true });
+    } catch (err) {
+      console.error("Error registrando consulta de WhatsApp:", err);
+    }
+    return;
+  }
+  try {
+    const inquiries = JSON.parse(localStorage.getItem("rancho_mock_inquiries") || "{}");
+    inquiries[dateKey] = {
+      date: dateKey,
+      count: (inquiries[dateKey]?.count || 0) + 1
+    };
+    localStorage.setItem("rancho_mock_inquiries", JSON.stringify(inquiries));
+  } catch {}
+};
+
 
