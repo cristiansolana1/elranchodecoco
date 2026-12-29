@@ -227,7 +227,7 @@ export async function obtenerEventosGoogleCalendar({ force = false } = {}) {
   } catch {
     // Sin caché local disponible.
   }
-  return [];
+  throw new Error("No se pudo consultar el calendario público de Google.");
 }
 
 /**

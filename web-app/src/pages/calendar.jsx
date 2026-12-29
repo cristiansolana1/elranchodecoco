@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import {
   crearReserva,
@@ -15,8 +16,49 @@ import {
   CONFIG_BASE
 } from "../services/pricingEngine";
 
-// Función auxiliar pura para calcular los días del mes y su estado
-function generarDiasDelMes(fechaBase, reservasList = [], fechasBloqueadasList = [], googleEventsList = []) {
+const PENDING_CALENDAR_DATE_KEY = "rancho_pending_calendar_date";
+
+const obtenerClaveFecha = (fecha) =>
+  `${fecha.getFullYear()}-${(fecha.getMonth() + 1).toString().padStart(2, "0")}-${fecha.getDate().toString().padStart(2, "0")}`;
+
+const estadoVisiblePorEstado = {
+  disponible: "disponible",
+  consultar: "disponible",
+  desconocido: "bloqueado",
+  pendiente: "bloqueado",
+  reservado: "reservado",
+  bloqueado: "bloqueado"
+};
+
+export function obtenerEstadoVisible(estado) {
+  return estadoVisiblePorEstado[estado] || "bloqueado";
+}
+
+const etiquetasEstado = {
+  disponible: "Disponible",
+  reservado: "Reservado",
+  bloqueado: "Bloqueado"
+};
+
+const etiquetasCortasEstado = {
+  disponible: "Disp.",
+  reservado: "Reserv.",
+  bloqueado: "Bloq."
+};
+
+export function puedeNavegarAlMes(fechaBase, offset, today = new Date()) {
+  const mesDestino = new Date(fechaBase.getFullYear(), fechaBase.getMonth() + offset, 1);
+  const mesActual = new Date(today.getFullYear(), today.getMonth(), 1);
+  return mesDestino >= mesActual;
+}
+
+export function generarDiasDelMes(
+  fechaBase,
+  reservasList = [],
+  fechasBloqueadasList = [],
+  googleEventsList = [],
+  { isAdmin = false, availabilityLoadedSuccessfully = false, today = new Date() } = {}
+) {
   const año = fechaBase.getFullYear();
   const mes = fechaBase.getMonth();
 
@@ -29,16 +71,22 @@ function generarDiasDelMes(fechaBase, reservasList = [], fechasBloqueadasList = 
   }
 
   const totalDias = new Date(año, mes + 1, 0).getDate();
-  const hoyStr = `${new Date().getFullYear()}-${(new Date().getMonth() + 1).toString().padStart(2, '0')}-${new Date().getDate().toString().padStart(2, '0')}`;
+  const hoyStr = obtenerClaveFecha(today);
+  const inicioHoy = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
 
   for (let d = 1; d <= totalDias; d++) {
     const fechaObj = new Date(año, mes, d);
     const key = `${año}-${(mes + 1).toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
     const timeDia = fechaObj.getTime();
+    if (timeDia < inicioHoy) {
+      dias.push(null);
+      continue;
+    }
 
     const esBloqueadoFirestore = fechasBloqueadasList.some(f => f.date === key || f.id === key);
     const gEventRelacionado = googleEventsList.find(ge => ge.dateKeys && ge.dateKeys.includes(key));
     const reservaRelacionada = reservasList.find(r => {
+      if (r.status === "CANCELADA") return false;
       const inicio = new Date(r.startDate).setHours(0,0,0,0);
       const fin = new Date(r.endDate).setHours(23,59,59,999);
       return timeDia >= inicio && timeDia <= fin;
@@ -55,6 +103,10 @@ function generarDiasDelMes(fechaBase, reservasList = [], fechasBloqueadasList = 
       fuente = "Administración";
     } else if (reservaRelacionada) {
       estado = reservaRelacionada.status === "CONFIRMADA" ? "reservado" : "pendiente";
+    } else if (!availabilityLoadedSuccessfully) {
+      estado = "desconocido";
+    } else if (!isAdmin) {
+      estado = "consultar";
     }
 
     dias.push({
@@ -73,10 +125,11 @@ function generarDiasDelMes(fechaBase, reservasList = [], fechasBloqueadasList = 
 }
 
 const Calendar = ({ showHeader = true }) => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === "admin";
 
   const [mesActual, setMesActual] = useState(new Date());
+  const [hoyActual, setHoyActual] = useState(() => new Date());
   const [diasMes, setDiasMes] = useState(() => generarDiasDelMes(new Date()));
   const [seleccionado, setSeleccionado] = useState(null);
   const [reservas, setReservas] = useState([]);
@@ -88,6 +141,10 @@ const Calendar = ({ showHeader = true }) => {
   const [presupuestoActual, setPresupuestoActual] = useState(null);
   const [mensajeStatus, setMensajeStatus] = useState("");
   const [loadingAction, setLoadingAction] = useState(false);
+  const [loadingAvailability, setLoadingAvailability] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [focusFechaPendiente, setFocusFechaPendiente] = useState(null);
+  const dayButtonRefs = useRef(new Map());
 
   useEffect(() => {
     let active = true;
@@ -104,32 +161,83 @@ const Calendar = ({ showHeader = true }) => {
     };
   }, []);
 
-  // Cargar datos en segundo plano no bloqueante
-  const cargarDatos = useCallback(() => {
-    obtenerFechasBloqueadas()
-      .then(bloq => setFechasBloqueadas(bloq || []))
-      .catch(err => console.warn("Firestore bloqueados info:", err));
+  useEffect(() => {
+    const ahora = new Date();
+    const proximoDia = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 1);
+    const timer = window.setTimeout(() => setHoyActual(new Date()), proximoDia.getTime() - ahora.getTime() + 50);
+    return () => window.clearTimeout(timer);
+  }, [hoyActual]);
 
-    if (user) {
-      obtenerReservas(isAdmin ? null : user.uid)
-        .then(res => setReservas(res || []))
-        .catch(err => console.warn("Firestore reservas info:", err));
+  const cargarDatos = useCallback(async () => {
+    setLoadingAvailability(true);
+    setAvailabilityError("");
+    const results = await Promise.allSettled([
+      obtenerFechasBloqueadas(),
+      user ? obtenerReservas(isAdmin ? null : user.uid) : Promise.resolve([]),
+      obtenerEventosGoogleCalendar()
+    ]);
+    const errors = [];
+
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        const source = ["bloqueos", "reservas", "Google Calendar"][index];
+        console.error(`No se pudo cargar ${source}:`, result.reason);
+        errors.push(source);
+        return;
+      }
+
+      const value = result.value || [];
+      if (index === 0) setFechasBloqueadas(value);
+      if (index === 1) setReservas(value);
+      if (index === 2) setGoogleEvents(value);
+    });
+
+    if (errors.length > 0) {
+      setAvailabilityError("No pudimos verificar toda la disponibilidad. Actualiza para volver a intentarlo.");
     }
-
-    obtenerEventosGoogleCalendar()
-      .then(gEvents => setGoogleEvents(gEvents || []))
-      .catch(err => console.warn("Google Calendar info:", err));
+    setLoadingAvailability(false);
   }, [user, isAdmin]);
 
   useEffect(() => {
-    cargarDatos();
-  }, [cargarDatos]);
+    if (!authLoading) cargarDatos();
+  }, [authLoading, cargarDatos]);
 
   // Recalcular días del mes al cambiar mes, reservas, bloqueos o eventos de Google
   useEffect(() => {
-    const nuevosDias = generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents);
+    const nuevosDias = generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents, {
+      isAdmin,
+      availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
+      today: hoyActual
+    });
     setDiasMes(nuevosDias);
-  }, [mesActual, reservas, fechasBloqueadas, googleEvents]);
+    setSeleccionado((current) =>
+      current ? nuevosDias.find((day) => day?.fecha === current.fecha) || null : null
+    );
+  }, [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, loadingAvailability, availabilityError, hoyActual]);
+
+  useEffect(() => {
+    if (authLoading || loadingAvailability) return;
+    const pendingDate = sessionStorage.getItem(PENDING_CALENDAR_DATE_KEY);
+    if (!pendingDate) return;
+    if (pendingDate < obtenerClaveFecha(hoyActual)) {
+      sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
+      return;
+    }
+    const pendingDay = diasMes.find((day) => day?.fecha === pendingDate);
+    if (pendingDay) {
+      setSeleccionado(pendingDay);
+      sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
+    }
+  }, [authLoading, loadingAvailability, diasMes, hoyActual]);
+
+  useEffect(() => {
+    if (!focusFechaPendiente) return;
+    const button = dayButtonRefs.current.get(focusFechaPendiente);
+    if (button) {
+      button.focus();
+      setFocusFechaPendiente(null);
+    }
+  }, [diasMes, focusFechaPendiente]);
 
   // Actualizar presupuesto al seleccionar fecha
   useEffect(() => {
@@ -142,6 +250,7 @@ const Calendar = ({ showHeader = true }) => {
   }, [seleccionado]);
 
   const cambiarMes = (offset) => {
+    if (!puedeNavegarAlMes(mesActual, offset)) return;
     const nuevoMes = new Date(mesActual.getFullYear(), mesActual.getMonth() + offset, 1);
     setMesActual(nuevoMes);
     setSeleccionado(null);
@@ -150,12 +259,62 @@ const Calendar = ({ showHeader = true }) => {
 
   const handleSeleccionar = (diaItem) => {
     if (!diaItem) return;
+    if (user) {
+      sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
+    } else {
+      sessionStorage.setItem(PENDING_CALENDAR_DATE_KEY, diaItem.fecha);
+    }
     setSeleccionado(diaItem);
     setMensajeStatus("");
   };
 
+  const handleNavegacionTeclado = (event, diaItem) => {
+    const desplazamientos = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -7,
+      ArrowDown: 7
+    };
+    let fechaDestino = new Date(diaItem.fechaObj);
+
+    if (desplazamientos[event.key]) {
+      fechaDestino.setDate(fechaDestino.getDate() + desplazamientos[event.key]);
+    } else if (event.key === "Home" || event.key === "End") {
+      const desdeLunes = (fechaDestino.getDay() + 6) % 7;
+      fechaDestino.setDate(fechaDestino.getDate() - desdeLunes + (event.key === "End" ? 6 : 0));
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    const hoy = new Date();
+    const inicioHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    if (fechaDestino < inicioHoy) {
+      if (event.key === "Home") {
+        fechaDestino = inicioHoy;
+      } else {
+        return;
+      }
+    }
+    const desplazamientoMeses =
+      (fechaDestino.getFullYear() - mesActual.getFullYear()) * 12 +
+      fechaDestino.getMonth() - mesActual.getMonth();
+    if (!puedeNavegarAlMes(mesActual, desplazamientoMeses, hoy)) {
+      return;
+    }
+    const fechaDestinoKey = obtenerClaveFecha(fechaDestino);
+    if (fechaDestino.getMonth() !== mesActual.getMonth() || fechaDestino.getFullYear() !== mesActual.getFullYear()) {
+      setFocusFechaPendiente(fechaDestinoKey);
+      setMesActual(new Date(fechaDestino.getFullYear(), fechaDestino.getMonth(), 1));
+      setSeleccionado(null);
+      return;
+    }
+    dayButtonRefs.current.get(fechaDestinoKey)?.focus();
+  };
+
   const handleIrAHoy = () => {
     const hoy = new Date();
+    setHoyActual(hoy);
     setMesActual(hoy);
     setSeleccionado(null);
     setMensajeStatus("");
@@ -168,6 +327,7 @@ const Calendar = ({ showHeader = true }) => {
       return;
     }
     if (!seleccionado || !presupuestoActual) return;
+    if (seleccionado.isPast || seleccionado.estado === "desconocido") return;
 
     setLoadingAction(true);
     try {
@@ -185,9 +345,9 @@ const Calendar = ({ showHeader = true }) => {
         createdAt: new Date().getTime()
       });
 
-      setMensajeStatus("¡Solicitud de reserva registrada con éxito! Estado: PENDIENTE");
+      setMensajeStatus("Solicitud registrada. Te confirmaremos la fecha.");
       setNotes("");
-      cargarDatos();
+      await cargarDatos();
     } catch (err) {
       console.error(err);
       setMensajeStatus("Error al solicitar reserva: " + err.message);
@@ -208,7 +368,7 @@ const Calendar = ({ showHeader = true }) => {
         await bloquearFecha(seleccionado.fecha, "Bloqueado por Administrador");
         setMensajeStatus(`Fecha ${seleccionado.fecha} bloqueada.`);
       }
-      cargarDatos();
+      await cargarDatos();
     } catch (err) {
       console.error(err);
       setMensajeStatus("Error al cambiar estado de fecha: " + err.message);
@@ -216,6 +376,8 @@ const Calendar = ({ showHeader = true }) => {
       setLoadingAction(false);
     }
   };
+
+  const mesAnteriorDeshabilitado = !puedeNavegarAlMes(mesActual, -1, hoyActual);
 
   return (
     <div className="p-4 max-w-4xl mx-auto space-y-6">
@@ -236,96 +398,144 @@ const Calendar = ({ showHeader = true }) => {
 
       <>
       {/* Navegación de Meses + Ir a Hoy */}
-        <div className="flex flex-wrap items-center justify-between bg-white px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
+        <div className="flex flex-wrap items-center justify-between bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
             <button
+              type="button"
               onClick={() => cambiarMes(-1)}
-              className="px-3.5 py-1.5 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors"
+              aria-label="Mes anterior"
+              title={mesAnteriorDeshabilitado ? "No se pueden consultar meses anteriores" : "Ver mes anterior"}
+              disabled={mesAnteriorDeshabilitado}
+              className="min-h-11 px-2 sm:px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40"
             >
-              &larr; Mes Anterior
+              &larr; <span>Anterior</span>
             </button>
-            <div className="flex items-center gap-3">
-              <span className="text-base font-black text-gray-800 capitalize">
+            <div className="flex items-center gap-2 sm:gap-3">
+              <h2 className="text-base font-black text-gray-800 capitalize" aria-live="polite">
                 {mesActual.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
-              </span>
+              </h2>
               <button
+                type="button"
                 onClick={handleIrAHoy}
-                className="text-xs bg-purple-50 text-purple-700 font-bold px-2.5 py-1 rounded-lg hover:bg-purple-100 transition-colors"
+                className="min-h-11 text-xs bg-purple-50 text-purple-700 font-bold px-3 rounded-lg hover:bg-purple-100 transition-colors"
               >
                 Hoy
               </button>
         </div>
             <button
+              type="button"
               onClick={() => cambiarMes(1)}
-              className="px-3.5 py-1.5 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors"
+              aria-label="Mes siguiente"
+              className="min-h-11 px-2 sm:px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors"
             >
-              Mes Siguiente &rarr;
+              <span>Siguiente</span> &rarr;
             </button>
           </div>
 
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-live="polite">
+            <p role="status" className="text-sm text-gray-600">
+              {loadingAvailability
+                ? "Consultando fechas..."
+                : isAdmin
+                  ? "Disponibilidad actualizada."
+                  : "Las fechas requieren confirmación."}
+            </p>
+            <button
+              type="button"
+              onClick={cargarDatos}
+              disabled={loadingAvailability}
+              className="min-h-11 px-4 rounded-xl border border-purple-200 text-purple-800 font-bold text-sm hover:bg-purple-50 disabled:opacity-50"
+            >
+              {loadingAvailability ? "Actualizando..." : "Actualizar disponibilidad"}
+            </button>
+          </div>
+          {availabilityError && (
+            <div role="alert" className="p-4 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-sm">
+              {availabilityError} Las fechas sin verificar no se muestran como disponibles.
+            </div>
+          )}
+
           {/* Leyenda de colores refinada */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm text-xs font-semibold text-gray-600">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-gray-100 shadow-sm text-xs sm:text-sm font-semibold text-gray-700">
             <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 shadow-sm inline-block"></span>
+              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-emerald-500 shadow-sm inline-block" aria-hidden="true"></span>
               <span>Disponible</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 rounded-full bg-amber-400 shadow-sm inline-block"></span>
-              <span>Pendiente</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 rounded-full bg-rose-500 shadow-sm inline-block"></span>
+              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-rose-500 shadow-sm inline-block" aria-hidden="true"></span>
               <span>Reservado</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 rounded-full bg-gray-400 shadow-sm inline-block"></span>
-              <span>Bloqueado (GCal / Admin)</span>
+              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-gray-500 shadow-sm inline-block" aria-hidden="true"></span>
+              <span>Bloqueado</span>
             </div>
           </div>
 
           {/* Grilla del Calendario */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-            <div className="grid grid-cols-7 gap-2 text-center font-bold text-xs text-gray-400 mb-3">
-              <div>Lun</div>
-              <div>Mar</div>
-              <div>Mié</div>
-              <div>Jue</div>
-              <div>Vie</div>
-              <div>Sáb</div>
-              <div>Dom</div>
+          <div role="region" aria-label="Calendario de disponibilidad">
+          <p id="calendar-keyboard-help" className="sr-only">
+            Usa las flechas para moverte por los días, Inicio o Fin para ir al inicio o al final de la semana, y Enter para elegir una fecha.
+          </p>
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-5">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center font-bold text-xs text-gray-600 mb-3">
+              <div aria-label="Lunes">Lun</div>
+              <div aria-label="Martes">Mar</div>
+              <div aria-label="Miércoles">Mié</div>
+              <div aria-label="Jueves">Jue</div>
+              <div aria-label="Viernes">Vie</div>
+              <div aria-label="Sábado">Sáb</div>
+              <div aria-label="Domingo">Dom</div>
             </div>
 
-            <div className="grid grid-cols-7 gap-2" style={{ minHeight: "300px" }}>
+            <div className="grid grid-cols-7 gap-1 sm:gap-2" style={{ minHeight: "300px" }}>
               {diasMes.map((diaItem, index) => {
                 if (!diaItem) {
-                  return <div key={`empty-${index}`} className="bg-gray-50/50 rounded-xl h-14"></div>;
+                  return <div key={`empty-${index}`} aria-hidden="true" className="bg-gray-50/50 rounded-xl h-12 sm:h-14"></div>;
                 }
 
                 const isSelected = seleccionado?.fecha === diaItem.fecha;
-
-                let bgClass = "bg-emerald-50/70 hover:bg-emerald-100/80 border-emerald-200/60 text-emerald-950";
-                if (diaItem.estado === "bloqueado") {
-                  bgClass = "bg-gray-100 border-gray-200 text-gray-400 opacity-60 cursor-not-allowed";
-                } else if (diaItem.estado === "pendiente") {
-                  bgClass = "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950 font-semibold";
-                } else if (diaItem.estado === "reservado") {
-                  bgClass = "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-950 font-semibold";
-                }
+                const estadoVisible = obtenerEstadoVisible(diaItem.estado);
+                const bgClass = {
+                  disponible: "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950",
+                  reservado: "bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-950",
+                  bloqueado: "bg-gray-100 border-gray-300 text-gray-700"
+                }[estadoVisible];
+                const fechaLegible = diaItem.fechaObj.toLocaleDateString("es-AR", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric"
+                });
 
                 return (
                   <button
                     key={diaItem.fecha}
                     type="button"
+                    ref={(element) => {
+                      if (element) dayButtonRefs.current.set(diaItem.fecha, element);
+                      else dayButtonRefs.current.delete(diaItem.fecha);
+                    }}
                     onClick={() => handleSeleccionar(diaItem)}
-                    className={`h-14 border rounded-xl flex flex-col items-center justify-center relative transition-all hover:scale-105 active:scale-95 ${bgClass} ${isSelected ? 'ring-2 ring-purple-600 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-600' : ''}`}
+                    onKeyDown={(event) => handleNavegacionTeclado(event, diaItem)}
+                    aria-label={`${fechaLegible}: ${etiquetasEstado[estadoVisible]}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
+                    title={etiquetasEstado[estadoVisible]}
+                    aria-pressed={isSelected}
+                    aria-describedby="calendar-keyboard-help"
+                    className={`min-w-0 h-12 sm:h-14 border rounded-xl flex flex-col items-center justify-center relative transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 ${bgClass} ${isSelected ? 'ring-2 ring-purple-700 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-700' : ''}`}
                   >
                     <span className="text-sm font-bold">{diaItem.dia}</span>
-                    {diaItem.fuente === "Google Calendar" && <span className="text-[9px] text-blue-600 font-bold bg-blue-50 px-1 rounded">GCal</span>}
-                    {diaItem.estado === 'pendiente' && <span className="text-[10px] text-amber-700 font-bold">Pend.</span>}
-                    {diaItem.estado === 'reservado' && <span className="text-[10px] text-rose-700 font-bold">Res.</span>}
+                    <span aria-hidden="true" className="max-w-full truncate px-0.5 text-[8px] sm:text-[9px] font-bold">
+                      {etiquetasCortasEstado[estadoVisible]}
+                    </span>
+                    {diaItem.isToday && (
+                      <span aria-hidden="true" className="absolute top-0.5 right-1 text-[7px] font-black uppercase">
+                        Hoy
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
+          </div>
           </div>
 
           {/* Panel de presupuesto y reserva en vivo */}
@@ -341,6 +551,9 @@ const Calendar = ({ showHeader = true }) => {
                   </h3>
                   <p className="text-xs text-gray-500 mt-0.5">
                     ⏱️ Horario diurno: {presupuestoActual.timeSlot}
+                  </p>
+                  <p className="mt-2 text-sm font-bold text-purple-800">
+                    {etiquetasEstado[obtenerEstadoVisible(seleccionado.estado)]}
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
@@ -385,7 +598,7 @@ const Calendar = ({ showHeader = true }) => {
               </div>
 
               {mensajeStatus && (
-                <div className="p-3.5 bg-purple-50 border border-purple-200 text-purple-900 text-sm font-medium rounded-xl">
+                <div role="status" aria-live="polite" className="p-3.5 bg-purple-50 border border-purple-200 text-purple-900 text-sm font-medium rounded-xl">
                   {mensajeStatus}
                 </div>
               )}
@@ -394,54 +607,113 @@ const Calendar = ({ showHeader = true }) => {
                 <div className="flex items-center gap-4 pt-2">
                   <button
                     type="button"
-                    disabled={loadingAction}
+                    disabled={loadingAction || loadingAvailability || seleccionado.estado === "desconocido" || seleccionado.isPast}
                     onClick={handleToggleBloqueoAdmin}
                     className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-colors shadow-sm ${seleccionado.estado === 'bloqueado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                   >
                     {seleccionado.estado === 'bloqueado' ? 'Liberar Fecha en Web' : 'Bloquear Fecha en Web'}
                   </button>
-                </div>
-              ) : (
-                <div>
-                  {seleccionado.estado === "disponible" ? (
-                    <form onSubmit={handleSolicitarReserva} className="space-y-4 max-w-lg">
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1">Notas o requerimientos especiales (opcional)</label>
-                        <textarea
-                          rows={2}
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Ej: Cumpleaños familiar, horario aproximado de llegada..."
-                          className="w-full px-3.5 py-2.5 border rounded-xl focus:ring-2 focus:ring-purple-500 text-sm"
-                        />
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                        <button
-                          type="submit"
-                          disabled={loadingAction}
-                          className="flex-1 px-5 py-3 bg-purple-700 text-white font-bold text-sm rounded-xl hover:bg-purple-800 transition-colors shadow-sm disabled:opacity-50"
-                        >
-                          {loadingAction ? "Enviando..." : "Solicitar Reserva en Web"}
-                        </button>
-                        <a
-                          href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 px-5 py-3 bg-emerald-600 text-white font-bold text-sm rounded-xl hover:bg-emerald-700 transition-colors shadow-sm text-center flex items-center justify-center gap-2"
-                        >
-                          💬 Consultar por WhatsApp
-                        </a>
-                      </div>
-                    </form>
-                  ) : (
-                    <div className="p-4 bg-gray-50 border rounded-xl text-center text-sm text-gray-600 italic">
-                      {seleccionado.fuente === "Google Calendar"
-                        ? "Esta fecha se encuentra reservada o bloqueada en el Google Calendar oficial."
-                        : "Esta fecha ya no se encuentra disponible para nuevas solicitudes."}
-                    </div>
+                  {seleccionado.estado === "desconocido" && (
+                    <button
+                      type="button"
+                      onClick={cargarDatos}
+                      className="px-4 py-2.5 rounded-xl border border-purple-200 text-purple-800 font-bold text-sm"
+                    >
+                      Reintentar consulta
+                    </button>
                   )}
                 </div>
+              ) : ["bloqueado", "pendiente", "reservado", "pasado"].includes(seleccionado.estado) ? (
+                <div className="p-4 bg-gray-50 border rounded-xl text-center text-sm text-gray-700">
+                  {seleccionado.estado === "pasado"
+                    ? "No se pueden solicitar fechas pasadas."
+                    : seleccionado.fuente === "Google Calendar"
+                      ? "Esta fecha se encuentra reservada o bloqueada en el Google Calendar oficial."
+                      : "Esta fecha no está disponible para nuevas solicitudes."}
+                </div>
+              ) : seleccionado.estado === "desconocido" ? (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-sm text-amber-950">
+                  <p>No pudimos verificar esta fecha. Actualiza el calendario o consulta por WhatsApp antes de continuar.</p>
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <button
+                      type="button"
+                      onClick={cargarDatos}
+                      disabled={loadingAvailability}
+                      className="min-h-11 px-4 rounded-xl border border-amber-300 font-bold disabled:opacity-50"
+                    >
+                      {loadingAvailability ? "Actualizando..." : "Reintentar consulta"}
+                    </button>
+                    <a
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
+                    >
+                      Consultar por WhatsApp
+                    </a>
+                  </div>
+                </div>
+              ) : !user ? (
+                <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-3 text-sm text-sky-950">
+                  <p>La disponibilidad se confirma al revisar la solicitud. Inicia sesión para pedir esta fecha; aún no queda reservada.</p>
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <Link
+                      to="/login"
+                      className="min-h-11 px-4 rounded-xl bg-purple-700 text-white font-bold flex items-center justify-center"
+                    >
+                      Iniciar sesión para solicitar
+                    </Link>
+                    <a
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
+                    >
+                      Consultar por WhatsApp
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSolicitarReserva} className="space-y-4 max-w-lg">
+                  {seleccionado.estado === "consultar" && (
+                    <p className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-950 text-sm">
+                      Las reservas de otros clientes son privadas. Confirmaremos la disponibilidad al revisar tu solicitud; enviarla no reserva la fecha.
+                    </p>
+                  )}
+                  <div>
+                    <label htmlFor="calendar-notes" className="block text-xs font-bold text-gray-700 mb-1">
+                      Notas o requerimientos especiales (opcional)
+                    </label>
+                    <textarea
+                      id="calendar-notes"
+                      rows={2}
+                      maxLength={500}
+                      value={notes}
+                      onChange={(event) => setNotes(event.target.value)}
+                      placeholder="Ej: Cumpleaños familiar, horario aproximado de llegada..."
+                      className="w-full px-3.5 py-2.5 border rounded-xl focus:ring-2 focus:ring-purple-500 text-sm"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">{notes.length}/500 caracteres</p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                    <button
+                      type="submit"
+                      disabled={loadingAction || loadingAvailability}
+                      className="flex-1 min-h-11 px-5 py-3 bg-purple-700 text-white font-bold text-sm rounded-xl hover:bg-purple-800 transition-colors shadow-sm disabled:opacity-50"
+                    >
+                      {loadingAction ? "Enviando..." : "Solicitar fecha (pendiente de confirmación)"}
+                    </button>
+                    <a
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-11 px-5 py-3 bg-emerald-700 text-white font-bold text-sm rounded-xl hover:bg-emerald-800 transition-colors shadow-sm text-center flex items-center justify-center gap-2"
+                    >
+                      💬 Consultar por WhatsApp
+                    </a>
+                  </div>
+                </form>
               )}
             </div>
           )}
