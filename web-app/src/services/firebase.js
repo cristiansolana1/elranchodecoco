@@ -619,7 +619,7 @@ export const guardarNumeroWhatsApp = async (whatsappNumber) => {
   localStorage.setItem("rancho_mock_whatsapp", whatsappNumber);
 };
 
-export const obtenerLinkCalendario = async () => {
+export const obtenerUrlGoogleCalendar = async () => {
   if (db) {
     const config = await obtenerDocumentoConfig("contact");
     const calendarUrl = config?.calendarUrl;
@@ -628,7 +628,7 @@ export const obtenerLinkCalendario = async () => {
   return localStorage.getItem("rancho_mock_calendar_url");
 };
 
-export const guardarLinkCalendario = async (calendarUrl) => {
+export const guardarUrlGoogleCalendar = async (calendarUrl) => {
   if (db) {
     await setDoc(doc(db, "propertyConfig", "contact"), {
       calendarUrl,

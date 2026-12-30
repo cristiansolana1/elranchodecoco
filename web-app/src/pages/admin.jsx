@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../hooks/useAuth";
 import {
-  bloquearFecha,
-  liberarFecha,
-  obtenerFechasBloqueadas,
+  obtenerUrlGoogleCalendar,
   obtenerPaginaReservas,
+  obtenerFechasBloqueadas,
   obtenerReservasDelPeriodo,
   actualizarReserva,
   crearReserva,
@@ -14,9 +13,12 @@ import {
   registrarDevolucionSena
 } from "../services/firebase";
 import {
-  obtenerEventosGoogleCalendar,
+  crearDetallesReservaGoogle,
+  extraerIdCalendario,
+  GOOGLE_CALENDAR_ID,
   generarEnlaceGoogleCalendar
 } from "../services/googleCalendar";
+import Calendar from "./calendar";
 
 const obtenerFechaLocal = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -48,12 +50,10 @@ const estadoEtiquetas = {
 const Admin = () => {
   const { isAdmin, user } = useAuth();
 
-  const [mesActual, setMesActual] = useState(new Date());
-  const mesActualRef = useRef(mesActual);
-  const availabilityRequestId = useRef(0);
-  const [diasMes, setDiasMes] = useState([]);
-  const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
-  const [reservasDelMes, setReservasDelMes] = useState([]);
+  const [googleCalendarId, setGoogleCalendarId] = useState(GOOGLE_CALENDAR_ID);
+  const [googleCalendarReady, setGoogleCalendarReady] = useState(false);
+  const [googleCalendarConfigError, setGoogleCalendarConfigError] = useState(false);
+  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const [todasLasReservas, setTodasLasReservas] = useState([]);
   const [cursoresPaginas, setCursoresPaginas] = useState([null]);
   const [paginaActual, setPaginaActual] = useState(1);
@@ -64,8 +64,6 @@ const Admin = () => {
   const [clientes, setClientes] = useState([]);
   const [clientesLoading, setClientesLoading] = useState(true);
   const [clientesError, setClientesError] = useState("");
-  const [googleEvents, setGoogleEvents] = useState([]);
-  const [fechaSeleccionada, setFechaSeleccionada] = useState(null);
   const [mensaje, setMensaje] = useState("");
   const [loading, setLoading] = useState(false);
   const [nuevaReserva, setNuevaReserva] = useState(() => ({
@@ -89,42 +87,27 @@ const Admin = () => {
     note: ""
   }));
 
-  const cargarDisponibilidad = useCallback(async (mes) => {
-    const requestId = ++availabilityRequestId.current;
-    const { startDateKey, endDateKey } = obtenerRangoMes(mes);
-    const results = await Promise.allSettled([
-      obtenerFechasBloqueadas(startDateKey, endDateKey),
-      obtenerReservasDelPeriodo(startDateKey, endDateKey),
-      obtenerEventosGoogleCalendar()
-    ]);
-    if (requestId !== availabilityRequestId.current) return;
-    const erroresCarga = [];
-
-    if (results[0].status === "fulfilled") {
-      setFechasBloqueadas(results[0].value);
-    } else {
-      console.error("Error al cargar fechas bloqueadas:", results[0].reason);
-      erroresCarga.push("fechas bloqueadas");
-    }
-
-    if (results[1].status === "fulfilled") {
-      setReservasDelMes(results[1].value);
-    } else {
-      console.error("Error al cargar reservas del mes:", results[1].reason);
-      erroresCarga.push("reservas");
-    }
-
-    if (results[2].status === "fulfilled") {
-      setGoogleEvents(results[2].value || []);
-    } else {
-      console.error("Error al cargar eventos de Google Calendar:", results[2].reason);
-      erroresCarga.push("Google Calendar");
-    }
-
-    if (erroresCarga.length > 0) {
-      setMensaje(`No se pudieron cargar ${erroresCarga.join(", ")}. Reintenta la actualización.`);
-    }
-  }, []);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    obtenerUrlGoogleCalendar()
+      .then((url) => {
+        if (active && url) setGoogleCalendarId(extraerIdCalendario(url));
+      })
+      .catch((error) => {
+        console.error("No se pudo cargar el calendario destino de Google:", error);
+        if (active) {
+          setGoogleCalendarConfigError(true);
+          setMensaje("No se pudo cargar la configuración del calendario destino.");
+        }
+      })
+      .finally(() => {
+        if (active) setGoogleCalendarReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
 
   const cargarClientes = useCallback(async () => {
     setClientesLoading(true);
@@ -168,113 +151,22 @@ const Admin = () => {
     setCargandoDatos(true);
     try {
       await Promise.all([
-        cargarDisponibilidad(mesActualRef.current),
         cargarClientes(),
         cargarPaginaReservas(null, 1)
       ]);
     } finally {
       setCargandoDatos(false);
     }
-  }, [cargarClientes, cargarDisponibilidad, cargarPaginaReservas]);
+  }, [cargarClientes, cargarPaginaReservas]);
+
+  const actualizarPanel = async () => {
+    setCalendarRefreshKey((current) => current + 1);
+    await cargarDatos();
+  };
 
   useEffect(() => {
     if (isAdmin) cargarDatos();
   }, [isAdmin, cargarDatos]);
-
-  // Generar cuadrícula del calendario
-  useEffect(() => {
-    const año = mesActual.getFullYear();
-    const mes = mesActual.getMonth();
-
-    const primerDia = new Date(año, mes, 1);
-    const diaSemana = (primerDia.getDay() + 6) % 7;
-
-    const dias = [];
-    for (let i = 0; i < diaSemana; i++) {
-      dias.push(null);
-    }
-    
-    const totalDias = new Date(año, mes + 1, 0).getDate();
-
-    for (let d = 1; d <= totalDias; d++) {
-      const fechaObj = new Date(año, mes, d);
-      const key = `${año}-${(mes + 1).toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
-      const timeDia = fechaObj.getTime();
-
-      const esBloqueadoFirestore = fechasBloqueadas.some(f => f.date === key || f.id === key);
-      const gEventRelacionado = googleEvents.find(ge => ge.dateKeys && ge.dateKeys.includes(key));
-
-      const reservaRelacionada = reservasDelMes.find(r => {
-        if (r.status === "CANCELADA" || r.status === "FINALIZADA") return false;
-        const inicio = new Date(r.startDate).setHours(0,0,0,0);
-        const fin = new Date(r.endDate).setHours(23,59,59,999);
-        return timeDia >= inicio && timeDia <= fin;
-      });
-
-      let estado = "disponible";
-      let fuente = null;
-
-      if (gEventRelacionado) {
-        estado = "ocupado";
-        fuente = "Google Calendar";
-      } else if (esBloqueadoFirestore) {
-        estado = "ocupado";
-        fuente = "Admin (Web)";
-      } else if (reservaRelacionada) {
-        estado = reservaRelacionada.status === "CONFIRMADA" ? "ocupado" : "pendiente";
-        fuente = reservaRelacionada.status === "CONFIRMADA" ? "Reserva confirmada" : "Web App";
-      }
-
-      dias.push({
-        dia: d,
-        fecha: key,
-        fechaObj,
-        estado,
-        fuente,
-        gEvent: gEventRelacionado,
-        reserva: reservaRelacionada
-      });
-    }
-
-    setDiasMes(dias);
-  }, [mesActual, fechasBloqueadas, reservasDelMes, googleEvents]);
-
-  const cambiarMes = (offset) => {
-    const nuevoMes = new Date(mesActual.getFullYear(), mesActual.getMonth() + offset, 1);
-    mesActualRef.current = nuevoMes;
-    setMesActual(nuevoMes);
-    cargarDisponibilidad(nuevoMes);
-    setFechaSeleccionada(null);
-    setMensaje("");
-  };
-
-  const handleBloquearFecha = async () => {
-    if (!fechaSeleccionada) return;
-    setLoading(true);
-    try {
-      await bloquearFecha(fechaSeleccionada.fecha, "Bloqueado desde panel Admin");
-      setMensaje(`Fecha ${fechaSeleccionada.fecha} bloqueada correctamente.`);
-      await cargarDisponibilidad(mesActualRef.current);
-    } catch (err) {
-      setMensaje("Error al bloquear fecha: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLiberarFecha = async () => {
-    if (!fechaSeleccionada) return;
-    setLoading(true);
-    try {
-      await liberarFecha(fechaSeleccionada.fecha);
-      setMensaje(`Fecha ${fechaSeleccionada.fecha} liberada correctamente.`);
-      await cargarDisponibilidad(mesActualRef.current);
-    } catch (err) {
-      setMensaje("Error al liberar fecha: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCambiarEstadoReserva = async (bookingId, nuevoEstado) => {
     setLoading(true);
@@ -284,11 +176,7 @@ const Admin = () => {
       setTodasLasReservas((current) => current.map((booking) =>
         booking.id === bookingId ? { ...booking, status: nuevoEstado, updatedAt: Date.now() } : booking
       ));
-      await cargarDisponibilidad(mesActualRef.current);
-      if (nuevoEstado === "CONFIRMADA") {
-        const reservaConfirmada = todasLasReservas.find((reserva) => reserva.id === bookingId);
-        if (reservaConfirmada) abrirEnlaceSyncGoogleCalendar({ ...reservaConfirmada, status: nuevoEstado });
-      }
+      setCalendarRefreshKey((current) => current + 1);
     } catch (err) {
       setMensaje("Error al actualizar reserva: " + err.message);
     } finally {
@@ -322,20 +210,24 @@ const Admin = () => {
       return;
     }
 
-    const fechaOcupada = reservasDelMes.some((booking) => {
-      if (booking.status === "CANCELADA") return false;
-      return Number(booking.startDate) < endDate.getTime()
-        && Number(booking.endDate) > startDate.getTime();
-    });
-    const fechaBloqueada = fechasBloqueadas.some((item) => item.date === nuevaReserva.date || item.id === nuevaReserva.date);
-    const fechaEnGoogle = googleEvents.some((item) => item.dateKeys?.includes(nuevaReserva.date));
-    if (fechaOcupada || fechaBloqueada || fechaEnGoogle) {
-      setMensaje("La fecha seleccionada ya está ocupada o bloqueada.");
-      return;
-    }
-
     setLoading(true);
     try {
+      const { startDateKey, endDateKey } = obtenerRangoMes(startDate);
+      const [reservasPeriodo, bloqueosPeriodo] = await Promise.all([
+        obtenerReservasDelPeriodo(startDateKey, endDateKey),
+        obtenerFechasBloqueadas(startDateKey, endDateKey)
+      ]);
+      const fechaOcupada = reservasPeriodo.some((booking) => {
+        if (["CANCELADA", "FINALIZADA"].includes(String(booking.status).toUpperCase())) return false;
+        return Number(booking.startDate) < endDate.getTime()
+          && Number(booking.endDate) > startDate.getTime();
+      });
+      const fechaBloqueada = bloqueosPeriodo.some((item) => item.date === nuevaReserva.date || item.id === nuevaReserva.date);
+      if (fechaOcupada || fechaBloqueada) {
+        setMensaje("La fecha seleccionada ya está ocupada o bloqueada.");
+        return;
+      }
+
       await crearReserva({
         userId: cliente.id,
         clientName: `${cliente.firstName || ""} ${cliente.lastName || ""}`.trim(),
@@ -360,10 +252,8 @@ const Admin = () => {
         numPeople: "",
         notes: ""
       }));
-      await Promise.all([
-        cargarPaginaReservas(null, 1),
-        cargarDisponibilidad(mesActualRef.current)
-      ]);
+      setCalendarRefreshKey((current) => current + 1);
+      await cargarPaginaReservas(null, 1);
     } catch (err) {
       console.error("Error al crear reserva:", err);
       setMensaje("No se pudo crear la reserva: " + err.message);
@@ -465,12 +355,14 @@ const Admin = () => {
   };
 
   const abrirEnlaceSyncGoogleCalendar = (reserva) => {
+    const evento = crearDetallesReservaGoogle(reserva);
     const url = generarEnlaceGoogleCalendar({
-      title: `Reserva Rancho de Coco: ${reserva.clientName || reserva.userEmail || reserva.userId}`,
+      title: evento.title,
       startDate: reserva.startDate,
       endDate: reserva.endDate,
-      details: `Reserva confirmada desde la Web.\nHuéspedes: ${reserva.numPeople}\nNotas: ${reserva.notes || 'Ninguna'}`,
-      location: "El Rancho de Coco"
+      details: evento.details,
+      location: "El Rancho de Coco",
+      calendarId: googleCalendarId
     });
     window.open(url, "_blank");
   };
@@ -501,10 +393,10 @@ const Admin = () => {
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Panel de Administración</h1>
-          <p className="text-sm text-gray-500">Gestión global de reservas y sincronización con Google Calendar</p>
+          <p className="text-sm text-gray-500">Gestión global de reservas y eventos de Google Calendar</p>
           <button
             type="button"
-            onClick={cargarDatos}
+            onClick={actualizarPanel}
             disabled={cargandoDatos}
             className="mt-3 px-3 py-1.5 border border-purple-200 text-purple-800 rounded hover:bg-purple-50 disabled:opacity-50 text-sm font-medium"
           >
@@ -512,23 +404,6 @@ const Admin = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-4 bg-white px-4 py-2 rounded-lg border shadow-sm">
-          <button
-            onClick={() => cambiarMes(-1)}
-            className="px-3 py-1 border border-gray-300 rounded hover:bg-gray-100 font-bold"
-          >
-            &larr;
-          </button>
-          <span className="text-lg font-semibold text-gray-800 min-w-[160px] text-center capitalize">
-            {mesActual.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}
-          </span>
-          <button
-            onClick={() => cambiarMes(1)}
-            className="px-3 py-1 border border-gray-300 rounded hover:bg-gray-100 font-bold"
-          >
-            &rarr;
-          </button>
-        </div>
       </header>
 
       {mensaje && (
@@ -660,124 +535,12 @@ const Admin = () => {
         )}
       </section>
 
-      {/* Secciones en Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Vista Calendario de Fechas (2 columnas) */}
-        <div className="lg:col-span-2 bg-white p-4 rounded-xl shadow border border-gray-200">
-          <h2 className="text-md font-bold text-gray-700 mb-3">Vista de Disponibilidad Unificada</h2>
-
-          <div className="grid grid-cols-7 gap-1 text-center font-bold text-xs text-gray-500 mb-2">
-            <div>Lun</div>
-            <div>Mar</div>
-            <div>Mié</div>
-            <div>Jue</div>
-            <div>Vie</div>
-            <div>Sáb</div>
-            <div>Dom</div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1" style={{ minHeight: "280px" }}>
-            {diasMes.map((diaItem, idx) => {
-              if (!diaItem) {
-                return <div key={`empty-${idx}`} className="bg-gray-50 rounded h-12"></div>;
-              }
-
-              const isSelected = fechaSeleccionada?.fecha === diaItem.fecha;
-
-              let bgClass = "bg-green-50 text-green-900 hover:bg-green-100 border-green-200";
-              if (diaItem.estado === "ocupado") {
-                bgClass = "bg-red-100 text-red-900 border-red-300 font-semibold";
-              } else if (diaItem.estado === "pendiente") {
-                bgClass = "bg-yellow-100 text-yellow-900 border-yellow-300 font-semibold";
-              }
-
-              return (
-                <button
-                  key={diaItem.fecha}
-                  onClick={() => setFechaSeleccionada(diaItem)}
-                  className={`h-12 border rounded-lg flex flex-col items-center justify-center transition-all ${bgClass} ${isSelected ? 'ring-2 ring-purple-600 font-bold' : ''}`}
-                >
-                  <span className="text-sm">{diaItem.dia}</span>
-                  {diaItem.fuente === "Google Calendar" && <span className="text-[9px] text-blue-700 font-bold">Google</span>}
-                  {diaItem.estado === "pendiente" && <span className="text-[10px] text-yellow-700">Pend</span>}
-                  {diaItem.estado === "ocupado" && <span className="text-[10px] text-red-700">Ocupado</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Panel lateral de Acciones sobre Día seleccionado */}
-        <div className="bg-white p-5 rounded-xl shadow border border-gray-200">
-          <h3 className="text-lg font-bold text-gray-800 mb-4">
-            {fechaSeleccionada ? `Día: ${fechaSeleccionada.fecha}` : "Selecciona un día"}
-          </h3>
-
-          {fechaSeleccionada ? (
-            <div className="space-y-4 text-sm">
-              <p className="text-gray-600">
-                Estado: <span className="font-semibold uppercase">{fechaSeleccionada.estado}</span>
-                {fechaSeleccionada.fuente && <span className="ml-1 text-xs text-gray-500">({fechaSeleccionada.fuente})</span>}
-              </p>
-
-              {fechaSeleccionada.reserva && (
-                <div className="p-3 bg-gray-50 border rounded space-y-2">
-                  <p className="font-semibold text-gray-800">Detalles de Reserva Web:</p>
-                  <p><span className="text-gray-500">Cliente:</span> {fechaSeleccionada.reserva.clientName || fechaSeleccionada.reserva.userEmail || fechaSeleccionada.reserva.userId}</p>
-                  <p><span className="text-gray-500">Huéspedes:</span> {fechaSeleccionada.reserva.numPeople}</p>
-                  {fechaSeleccionada.reserva.notes && <p><span className="text-gray-500">Notas:</span> {fechaSeleccionada.reserva.notes}</p>}
-                  <p><span className="text-gray-500">Estado:</span> {fechaSeleccionada.reserva.status}</p>
-
-                  <button
-                    onClick={() => abrirEnlaceSyncGoogleCalendar(fechaSeleccionada.reserva)}
-                    className="w-full mt-2 px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center gap-1"
-                  >
-                    📅 Añadir a Google Calendar
-                  </button>
-                </div>
-              )}
-
-              {fechaSeleccionada.gEvent && (
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded space-y-1 text-blue-900">
-                  <p className="font-semibold">Evento de Google Calendar:</p>
-                  <p className="text-xs font-bold">{fechaSeleccionada.gEvent.summary}</p>
-                  {fechaSeleccionada.gEvent.description && <p className="text-xs">{fechaSeleccionada.gEvent.description}</p>}
-                </div>
-              )}
-
-              {fechaSeleccionada.reserva ? (
-                <p className="pt-2 text-xs text-gray-500">
-                  La disponibilidad de esta fecha se gestiona desde la reserva. Para liberarla, cancela la reserva en el listado.
-                </p>
-              ) : (
-                <div className="pt-2 flex flex-col gap-2">
-                  {fechaSeleccionada.estado === "ocupado" && fechaSeleccionada.fuente === "Admin (Web)" ? (
-                    <button
-                      onClick={handleLiberarFecha}
-                      disabled={loading}
-                      className="w-full py-2 bg-green-600 text-white rounded font-medium hover:bg-green-700 transition-colors"
-                    >
-                      Liberar Fecha en Web
-                    </button>
-                  ) : (
-                    <button
-                      onClick={handleBloquearFecha}
-                      disabled={loading}
-                      className="w-full py-2 bg-gray-700 text-white rounded font-medium hover:bg-gray-800 transition-colors"
-                    >
-                      Bloquear Fecha en Web
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-gray-400 text-sm italic">
-              Haz clic sobre un día del calendario para gestionarlo o sincronizarlo.
-            </p>
-          )}
-        </div>
-      </div>
+      <Calendar
+        refreshKey={calendarRefreshKey}
+        onAddGoogleCalendar={abrirEnlaceSyncGoogleCalendar}
+        googleCalendarReady={googleCalendarReady}
+        googleCalendarConfigError={googleCalendarConfigError}
+      />
 
       {/* Lista de Reservas Registradas */}
       <div className="bg-white p-5 rounded-xl shadow border border-gray-200">
@@ -874,7 +637,8 @@ const Admin = () => {
                             {status === "CONFIRMADA" && (
                               <button
                                 onClick={() => abrirEnlaceSyncGoogleCalendar(res)}
-                                className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700"
+                                disabled={!googleCalendarReady || googleCalendarConfigError}
+                                className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                 title="Añadir este evento a tu Google Calendar"
                               >
                                 📅 Google Calendar

@@ -12,7 +12,6 @@ import {
   obtenerConfigDolar,
   obtenerConfiguracionNegocio
 } from "../services/firebase";
-import { obtenerEventosGoogleCalendar } from "../services/googleCalendar";
 import {
   calcularPresupuesto,
   generarEnlaceWhatsApp,
@@ -80,9 +79,7 @@ export function generarDiasDelMes(
   fechaBase,
   reservasList = [],
   fechasBloqueadasList = [],
-  googleEventsList = [],
   {
-    isAdmin = false,
     showPrices = false,
     availabilityLoadedSuccessfully = false,
     today = new Date(),
@@ -110,12 +107,6 @@ export function generarDiasDelMes(
   const hoyStr = obtenerClaveFecha(today);
   const inicioHoy = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   const bloqueosPorFecha = new Set(fechasBloqueadasList.flatMap((fecha) => [fecha.date, fecha.id]).filter(Boolean));
-  const eventosPorFecha = new Map();
-  googleEventsList.forEach((evento) => {
-    (evento.dateKeys || []).forEach((key) => {
-      if (!eventosPorFecha.has(key)) eventosPorFecha.set(key, evento);
-    });
-  });
   const reservasPorFecha = new Map();
   const inicioMes = new Date(año, mes, 1);
   const finMes = new Date(año, mes + 1, 0);
@@ -148,23 +139,19 @@ export function generarDiasDelMes(
     }
 
     const esBloqueadoFirestore = bloqueosPorFecha.has(key);
-    const gEventRelacionado = eventosPorFecha.get(key);
     const reservaRelacionada = reservasPorFecha.get(key);
 
     let estado = "disponible";
     let fuente = null;
 
-    if (gEventRelacionado) {
-      estado = "bloqueado";
-      fuente = "Google Calendar";
-    } else if (esBloqueadoFirestore) {
+    if (esBloqueadoFirestore) {
       estado = "bloqueado";
       fuente = "Administración";
     } else if (reservaRelacionada) {
       estado = reservaRelacionada.status === "CONFIRMADA" ? "reservado" : "pendiente";
     } else if (!availabilityLoadedSuccessfully) {
       estado = "desconocido";
-    } else if (!isAdmin) {
+    } else {
       estado = "consultar";
     }
 
@@ -188,7 +175,6 @@ export function generarDiasDelMes(
       fechaObj,
       estado,
       fuente,
-      gEvent: gEventRelacionado,
       reserva: reservaRelacionada,
       isToday: key === hoyStr,
       presupuesto: presupuestoDia
@@ -198,17 +184,22 @@ export function generarDiasDelMes(
   return dias;
 }
 
-const Calendar = ({ showHeader = true }) => {
+const Calendar = ({
+  showHeader = true,
+  refreshKey = 0,
+  onAddGoogleCalendar,
+  googleCalendarReady = false,
+  googleCalendarConfigError = false
+}) => {
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === "admin";
-  const mostrarPrecios = !isAdmin;
+  const mostrarPrecios = true;
 
   const [mesActual, setMesActual] = useState(new Date());
   const [hoyActual, setHoyActual] = useState(() => new Date());
   const [seleccionado, setSeleccionado] = useState(null);
   const [reservas, setReservas] = useState([]);
   const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
-  const [googleEvents, setGoogleEvents] = useState([]);
   const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
   const [bnaRate, setBnaRate] = useState(CONFIG_BASE.bnaDollarRate);
   const [pricingConfig, setPricingConfig] = useState({
@@ -285,7 +276,7 @@ const Calendar = ({ showHeader = true }) => {
   }, []);
 
   useEffect(() => {
-    if (authLoading || isAdmin) return undefined;
+    if (authLoading) return undefined;
 
     let active = true;
     obtenerConfigDolar()
@@ -311,7 +302,7 @@ const Calendar = ({ showHeader = true }) => {
     return () => {
       active = false;
     };
-  }, [authLoading, user, isAdmin]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const ahora = new Date();
@@ -332,17 +323,13 @@ const Calendar = ({ showHeader = true }) => {
       setFechasBloqueadas(cached.fechasBloqueadas);
       setReservas(cached.reservas);
       setConsultasPeriodo(cached.consultasPeriodo);
-      setGoogleEvents(cached.googleEvents);
       setLoadingAvailability(false);
       return;
     }
 
     setFechasBloqueadas([]);
     setReservas([]);
-    setGoogleEvents([]);
     setConsultasPeriodo({});
-
-    const googleEventsPromise = obtenerEventosGoogleCalendar();
     const results = await Promise.allSettled([
       obtenerFechasBloqueadas(startDateKey, endDateKey),
       user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([]),
@@ -379,7 +366,6 @@ const Calendar = ({ showHeader = true }) => {
       fechasBloqueadas: bloqueosPeriodo,
       reservas: reservasPeriodo,
       consultasPeriodo: consultasMap,
-      googleEvents: []
     };
     availabilityCache.current.set(cacheKey, cacheEntry);
 
@@ -388,16 +374,6 @@ const Calendar = ({ showHeader = true }) => {
     }
     setLoadingAvailability(false);
 
-    try {
-      const googleEventsValue = await googleEventsPromise;
-      if (requestId !== availabilityRequestId.current) return;
-      setGoogleEvents(googleEventsValue || []);
-      cacheEntry.googleEvents = googleEventsValue || [];
-    } catch (error) {
-      if (requestId !== availabilityRequestId.current) return;
-      console.error("No se pudo cargar Google Calendar:", error);
-      setAvailabilityError((current) => current || "No pudimos sincronizar Google Calendar.");
-    }
   }, [user, isAdmin, mesActual]);
 
   useEffect(() => {
@@ -405,17 +381,16 @@ const Calendar = ({ showHeader = true }) => {
     return () => {
       availabilityRequestId.current += 1;
     };
-  }, [authLoading, cargarDatos]);
+  }, [authLoading, cargarDatos, refreshKey]);
 
-  const diasMes = useMemo(() => generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents, {
-    isAdmin,
+  const diasMes = useMemo(() => generarDiasDelMes(mesActual, reservas, fechasBloqueadas, {
     showPrices: mostrarPrecios,
     availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
     today: hoyActual,
     bnaRate,
     consultasMap: consultasPeriodo,
     ...pricingConfig
-  }), [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, mostrarPrecios, loadingAvailability, availabilityError, hoyActual, bnaRate, consultasPeriodo, pricingConfig]);
+  }), [mesActual, reservas, fechasBloqueadas, mostrarPrecios, loadingAvailability, availabilityError, hoyActual, bnaRate, consultasPeriodo, pricingConfig]);
 
   useEffect(() => {
     setSeleccionado((current) => {
@@ -944,9 +919,21 @@ const Calendar = ({ showHeader = true }) => {
               {isAdmin ? (
                 <div className="flex items-center gap-4 pt-2">
                   {seleccionado.reserva ? (
-                    <p className="text-xs text-gray-500">
-                      Gestiona esta fecha desde el listado de reservas para conservar el historial.
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="text-xs text-gray-500">
+                        Gestiona esta fecha desde el listado de reservas para conservar el historial.
+                      </p>
+                      {onAddGoogleCalendar && (
+                        <button
+                          type="button"
+                          disabled={!googleCalendarReady || googleCalendarConfigError}
+                          onClick={() => onAddGoogleCalendar(seleccionado.reserva)}
+                          className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {!googleCalendarReady ? "Cargando calendario..." : "Añadir a Google Calendar"}
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -971,9 +958,7 @@ const Calendar = ({ showHeader = true }) => {
                 <div className="p-4 bg-gray-50 border rounded-xl text-center text-sm text-gray-700">
                   {seleccionado.estado === "pasado"
                     ? "No se pueden solicitar fechas pasadas."
-                    : seleccionado.fuente === "Google Calendar"
-                      ? "Esta fecha se encuentra reservada o bloqueada en el Google Calendar oficial."
-                      : "Esta fecha no está disponible para nuevas solicitudes."}
+                    : "Esta fecha no está disponible para nuevas solicitudes."}
                 </div>
               ) : seleccionado.estado === "desconocido" ? (
                 <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-sm text-amber-950">

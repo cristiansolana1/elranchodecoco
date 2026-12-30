@@ -8,6 +8,8 @@ vi.mock("firebase/firestore", async (importOriginal) => {
 import {
   obtenerPagosReserva,
   obtenerReservasUsuario,
+  obtenerUrlGoogleCalendar,
+  guardarUrlGoogleCalendar,
   registrarDevolucionSena,
   registrarPagoReserva
 } from "./firebase";
@@ -23,6 +25,28 @@ describe("registrarDevolucionSena", () => {
     vi.stubGlobal("localStorage", {
       getItem: (key) => values.get(key) || null,
       setItem: (key, value) => values.set(key, value)
+    });
+
+    describe("configuración de Google Calendar", () => {
+      beforeEach(() => {
+        const values = new Map();
+        vi.stubGlobal("localStorage", {
+          getItem: (key) => values.get(key) || null,
+          setItem: (key, value) => values.set(key, value)
+        });
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+      });
+
+      it("guarda y recupera la URL destino en modo local", async () => {
+        const calendarUrl = "https://calendar.google.com/calendar/embed?src=reservas%40example.com";
+
+        await guardarUrlGoogleCalendar(calendarUrl);
+
+        await expect(obtenerUrlGoogleCalendar()).resolves.toBe(calendarUrl);
+      });
     });
   });
 

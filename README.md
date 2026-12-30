@@ -168,9 +168,9 @@ Las reglas de `firestore.rules` permiten lecturas públicas de configuración y 
 
 ## Google Calendar
 
-La integración consulta eventos a través de la lógica incluida en `web-app/src/services/googleCalendar.js`.
+Desde Ajustes de administración se puede configurar la URL del calendario destino. El panel administrativo permite añadir manualmente reservas confirmadas a ese Google Calendar mediante un enlace generado por `web-app/src/services/googleCalendar.js`.
 
-Si no está configurada, el calendario sigue funcionando con las reservas y fechas bloqueadas almacenadas en Firestore o con los datos demo locales.
+La aplicación no consulta ni sincroniza eventos existentes de Google Calendar. La disponibilidad se determina mediante las reservas y fechas bloqueadas almacenadas en Firestore o en el modo demo local.
 
 ## Compilación
 

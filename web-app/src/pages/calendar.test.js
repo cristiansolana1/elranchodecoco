@@ -6,7 +6,7 @@ describe("generarDiasDelMes", () => {
   const month = new Date(2026, 5, 1);
 
   it("shows unverified public dates as consult rather than available", () => {
-    const days = generarDiasDelMes(month, [], [], [], {
+    const days = generarDiasDelMes(month, [], [], {
       today,
       isAdmin: false,
       availabilityLoadedSuccessfully: true
@@ -15,26 +15,28 @@ describe("generarDiasDelMes", () => {
     expect(days.find((day) => day?.fecha === "2026-06-11").estado).toBe("consultar");
   });
 
-  it("calculates public estimates for customer dates and keeps admin pricing disabled", () => {
-    const customerDays = generarDiasDelMes(month, [], [], [], {
+  it("shows the same date prices and availability to clients and admins", () => {
+    const customerDays = generarDiasDelMes(month, [], [], {
       today,
       isAdmin: false,
       showPrices: true,
       availabilityLoadedSuccessfully: true
     });
-    const adminDays = generarDiasDelMes(month, [], [], [], {
+    const adminDays = generarDiasDelMes(month, [], [], {
       today,
       isAdmin: true,
-      showPrices: false,
+      showPrices: true,
       availabilityLoadedSuccessfully: true
     });
 
     expect(customerDays.find((day) => day?.fecha === "2026-06-11").presupuesto.totalArs).toBeGreaterThan(0);
-    expect(adminDays.find((day) => day?.fecha === "2026-06-11").presupuesto).toBeNull();
+    expect(adminDays.find((day) => day?.fecha === "2026-06-11").presupuesto.totalArs).toBeGreaterThan(0);
+    expect(adminDays.find((day) => day?.fecha === "2026-06-11").estado)
+      .toBe(customerDays.find((day) => day?.fecha === "2026-06-11").estado);
   });
 
   it("does not show dates as available when availability sources fail", () => {
-    const days = generarDiasDelMes(month, [], [], [], {
+    const days = generarDiasDelMes(month, [], [], {
       today,
       isAdmin: true,
       availabilityLoadedSuccessfully: false
@@ -44,15 +46,15 @@ describe("generarDiasDelMes", () => {
   });
 
   it("omits past dates while retaining verified availability from today onward", () => {
-    const days = generarDiasDelMes(month, [], [], [], {
+    const days = generarDiasDelMes(month, [], [], {
       today,
       isAdmin: true,
       availabilityLoadedSuccessfully: true
     });
 
     expect(days.some((day) => day?.fecha === "2026-06-09")).toBe(false);
-    expect(days.find((day) => day?.fecha === "2026-06-10").estado).toBe("disponible");
-    expect(days.find((day) => day?.fecha === "2026-06-11").estado).toBe("disponible");
+    expect(days.find((day) => day?.fecha === "2026-06-10").estado).toBe("consultar");
+    expect(days.find((day) => day?.fecha === "2026-06-11").estado).toBe("consultar");
   });
 
   it("keeps confirmed bookings unavailable even when other public dates require confirmation", () => {
@@ -60,7 +62,7 @@ describe("generarDiasDelMes", () => {
       startDate: new Date(2026, 5, 12, 9).getTime(),
       endDate: new Date(2026, 5, 12, 15).getTime(),
       status: "CONFIRMADA"
-    }], [], [], {
+    }], [], {
       today,
       isAdmin: false,
       availabilityLoadedSuccessfully: true
@@ -81,9 +83,7 @@ describe("generarDiasDelMes", () => {
         endDate: new Date(2026, 5, 13, 15).getTime(),
         status: "PENDIENTE"
       }
-    ], [{ date: "2026-06-13" }], [{
-      dateKeys: ["2026-06-14"]
-    }], {
+    ], [{ date: "2026-06-13" }], {
       today,
       isAdmin: true,
       availabilityLoadedSuccessfully: true
@@ -91,7 +91,7 @@ describe("generarDiasDelMes", () => {
 
     expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("reservado");
     expect(days.find((day) => day?.fecha === "2026-06-13").estado).toBe("bloqueado");
-    expect(days.find((day) => day?.fecha === "2026-06-14").fuente).toBe("Google Calendar");
+    expect(days.find((day) => day?.fecha === "2026-06-14").estado).toBe("reservado");
   });
 
   it("does not keep finalized bookings blocking availability", () => {
@@ -99,13 +99,13 @@ describe("generarDiasDelMes", () => {
       startDate: new Date(2026, 5, 12, 9).getTime(),
       endDate: new Date(2026, 5, 12, 15).getTime(),
       status: "FINALIZADA"
-    }], [], [], {
+    }], [], {
       today,
       isAdmin: true,
       availabilityLoadedSuccessfully: true
     });
 
-    expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("disponible");
+    expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("consultar");
   });
 
   it("does not permit navigating before the current month, including across a year boundary", () => {
@@ -119,7 +119,7 @@ describe("generarDiasDelMes", () => {
       startDate: new Date(2026, 5, 12, 9).getTime(),
       endDate: new Date(2026, 5, 12, 15).getTime(),
       status: "PENDIENTE"
-    }], [{ date: "2026-06-11" }], [], {
+    }], [{ date: "2026-06-11" }], {
       today,
       isAdmin: true,
       availabilityLoadedSuccessfully: true

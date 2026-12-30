@@ -1,25 +1,22 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../hooks/useAuth";
 import {
-  guardarLinkCalendario,
   guardarNumeroWhatsApp,
-  obtenerLinkCalendario,
   obtenerNumeroWhatsApp,
+  guardarUrlGoogleCalendar,
+  obtenerUrlGoogleCalendar,
   guardarConfigDolar,
   obtenerConfigDolar,
   guardarConfiguracionNegocio,
   obtenerConfiguracionNegocio
 } from "../services/firebase";
-import {
-  extraerGoogleCalendarId,
-  GOOGLE_CALENDAR_LINK
-} from "../services/googleCalendar";
 import { CONFIG_BASE } from "../services/pricingEngine";
+import { extraerIdCalendario, GOOGLE_CALENDAR_ID } from "../services/googleCalendar";
 
 const AdminSettings = () => {
   const { isAdmin } = useAuth();
   const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
-  const [calendarLink, setCalendarLink] = useState(GOOGLE_CALENDAR_LINK);
+  const [calendarUrl, setCalendarUrl] = useState(`https://calendar.google.com/calendar/embed?src=${encodeURIComponent(GOOGLE_CALENDAR_ID)}`);
 
   // Estados para Dólar y Promedio
   const [tasaOficial, setTasaOficial] = useState("");
@@ -35,12 +32,12 @@ const AdminSettings = () => {
 
   const [message, setMessage] = useState("");
   const [loadingNumber, setLoadingNumber] = useState(true);
-  const [loadingCalendarLink, setLoadingCalendarLink] = useState(true);
+  const [loadingCalendarUrl, setLoadingCalendarUrl] = useState(true);
   const [loadingDollar, setLoadingDollar] = useState(true);
   const [loadingPricing, setLoadingPricing] = useState(true);
 
   const [savingNumber, setSavingNumber] = useState(false);
-  const [savingCalendarLink, setSavingCalendarLink] = useState(false);
+  const [savingCalendarUrl, setSavingCalendarUrl] = useState(false);
   const [savingDollar, setSavingDollar] = useState(false);
   const [savingPricing, setSavingPricing] = useState(false);
   const [fetchingApi, setFetchingApi] = useState(false);
@@ -64,16 +61,15 @@ const AdminSettings = () => {
         if (active) setLoadingNumber(false);
       });
 
-    // Cargar Calendario
-    obtenerLinkCalendario()
-      .then((link) => {
-        if (active && link) setCalendarLink(link);
+    obtenerUrlGoogleCalendar()
+      .then((url) => {
+        if (active && url) setCalendarUrl(url);
       })
       .catch((error) => {
-        console.error("No se pudo cargar el enlace del calendario:", error);
+        console.error("No se pudo cargar la URL de Google Calendar:", error);
       })
       .finally(() => {
-        if (active) setLoadingCalendarLink(false);
+        if (active) setLoadingCalendarUrl(false);
       });
 
     // Cargar Configuración de Dólar
@@ -133,25 +129,24 @@ const AdminSettings = () => {
     }
   };
 
-  const handleSaveCalendarLink = async (event) => {
+  const handleSaveCalendarUrl = async (event) => {
     event.preventDefault();
+    let calendarId;
     try {
-      extraerGoogleCalendarId(calendarLink);
+      calendarId = extraerIdCalendario(calendarUrl);
     } catch (error) {
       setMessage(error.message);
       return;
     }
 
-    const linkToSave = calendarLink.trim();
-    setSavingCalendarLink(true);
+    setSavingCalendarUrl(true);
     try {
-      await guardarLinkCalendario(linkToSave);
-      setCalendarLink(linkToSave);
-      setMessage("Enlace de Google Calendar actualizado correctamente.");
+      await guardarUrlGoogleCalendar(calendarUrl.trim());
+      setMessage(`Calendario destino guardado correctamente (${calendarId}).`);
     } catch (error) {
-      setMessage("Error al guardar el enlace de Google Calendar: " + error.message);
+      setMessage("Error al guardar el calendario destino: " + error.message);
     } finally {
-      setSavingCalendarLink(false);
+      setSavingCalendarUrl(false);
     }
   };
 
@@ -347,6 +342,39 @@ const AdminSettings = () => {
         </form>
       </section>
 
+      <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
+        <h2 className="text-lg font-bold text-gray-800 mb-1">Google Calendar destino</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Define a qué calendario se dirigirá el botón «Añadir a Google Calendar». La aplicación no leerá ni sincronizará eventos.
+        </p>
+        <form onSubmit={handleSaveCalendarUrl} className="flex flex-col sm:flex-row gap-3 sm:items-end">
+          <div className="flex-1">
+            <label htmlFor="google-calendar-url" className="block text-xs font-bold text-gray-700 uppercase mb-1">
+              URL de Google Calendar
+            </label>
+            <input
+              id="google-calendar-url"
+              type="url"
+              autoComplete="url"
+              required
+              value={calendarUrl}
+              onChange={(event) => setCalendarUrl(event.target.value)}
+              placeholder="https://calendar.google.com/calendar/embed?src=..."
+              disabled={loadingCalendarUrl || savingCalendarUrl}
+              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 text-sm focus:ring-2 focus:ring-purple-600 focus:outline-none disabled:bg-gray-100"
+            />
+            <p className="text-xs text-gray-400 mt-1">Acepta enlaces de Google Calendar con ID incluido (src o cid).</p>
+          </div>
+          <button
+            type="submit"
+            disabled={loadingCalendarUrl || savingCalendarUrl}
+            className="min-h-11 px-5 py-3 bg-purple-700 text-white rounded-xl font-bold hover:bg-purple-800 transition-colors disabled:opacity-50"
+          >
+            {loadingCalendarUrl ? "Cargando..." : savingCalendarUrl ? "Guardando..." : "Guardar calendario"}
+          </button>
+        </form>
+      </section>
+
       {/* Sección Parámetros Base y Matriz de Precios */}
       <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
         <h2 className="text-lg font-bold text-gray-800 mb-1">Parámetros Base y Reglas de Precios</h2>
@@ -468,38 +496,6 @@ const AdminSettings = () => {
         </form>
       </section>
 
-      {/* Sección Calendario */}
-      <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
-        <h2 className="text-lg font-bold text-gray-800 mb-1">Calendario vinculado</h2>
-        <p className="text-sm text-gray-500 mb-4">
-          Pega un enlace de Google Calendar (incrustado o iCal público). El calendario debe ser público para sincronizar sus eventos.
-        </p>
-        <form onSubmit={handleSaveCalendarLink} className="flex flex-col sm:flex-row gap-3 sm:items-end">
-          <div className="flex-1">
-            <label htmlFor="google-calendar-link" className="block text-xs font-bold text-gray-700 uppercase mb-1">
-              Enlace de Google Calendar
-            </label>
-            <input
-              id="google-calendar-link"
-              type="url"
-              autoComplete="url"
-              required
-              value={calendarLink}
-              onChange={(event) => setCalendarLink(event.target.value)}
-              placeholder="https://calendar.google.com/calendar/embed?src=..."
-              disabled={loadingCalendarLink || savingCalendarLink}
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 text-sm focus:ring-2 focus:ring-purple-600 focus:outline-none disabled:bg-gray-100"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loadingCalendarLink || savingCalendarLink}
-            className="min-h-11 px-5 py-3 bg-purple-700 text-white rounded-xl font-bold hover:bg-purple-800 transition-colors disabled:opacity-50"
-          >
-            {loadingCalendarLink ? "Cargando..." : savingCalendarLink ? "Guardando..." : "Guardar calendario"}
-          </button>
-        </form>
-      </section>
     </div>
   );
 };
