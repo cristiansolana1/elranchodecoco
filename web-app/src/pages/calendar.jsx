@@ -919,9 +919,9 @@ const Calendar = ({
                   <span className="text-[11px] text-gray-400 block">Bloquea fecha / Reintegrable</span>
                 </div>
                 <div>
-                  <span className="text-xs text-gray-500 block font-medium">Saldo restante en el predio</span>
+                  <span className="text-xs text-gray-500 block font-medium">Saldo restante</span>
                   <span className="font-bold text-gray-800 text-base">{formatARS(balanceConExtraArs)}</span>
-                  <span className="text-[11px] text-gray-400 block">A abonar al ingresar</span>
+                  <span className="text-[11px] text-gray-400 block">Cancelar antes de evento</span>
                 </div>
                 <div>
                   <span className="text-xs text-gray-500 block font-medium">Validez del presupuesto</span>
