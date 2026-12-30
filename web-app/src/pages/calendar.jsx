@@ -411,10 +411,10 @@ const Calendar = ({
     const pendingDay = diasMes.find((day) => day?.fecha === pendingDate);
     if (pendingDay) {
       setSeleccionado(pendingDay);
-      if (!isAdmin) setDesplazarAPresupuesto(true);
+      setDesplazarAPresupuesto(true);
       sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
     }
-  }, [authLoading, loadingAvailability, diasMes, hoyActual, user, isAdmin]);
+  }, [authLoading, loadingAvailability, diasMes, hoyActual]);
 
   useEffect(() => {
     if (!focusFechaPendiente) return;
@@ -437,7 +437,7 @@ const Calendar = ({
   }, [seleccionado, bnaRate, pricingConfig, consultasPeriodo]);
 
   useEffect(() => {
-    if (!desplazarAPresupuesto || isAdmin || !presupuestoActual || !presupuestoRef.current) return;
+    if (!desplazarAPresupuesto || !presupuestoActual || !presupuestoRef.current) return;
 
     const frameId = window.requestAnimationFrame(() => {
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -449,7 +449,7 @@ const Calendar = ({
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [desplazarAPresupuesto, isAdmin, presupuestoActual, seleccionado]);
+  }, [desplazarAPresupuesto, presupuestoActual, seleccionado]);
 
   const cambiarMes = (offset) => {
     if (!puedeNavegarAlMes(mesActual, offset)) return;
@@ -466,7 +466,7 @@ const Calendar = ({
     } else {
       sessionStorage.setItem(PENDING_CALENDAR_DATE_KEY, diaItem.fecha);
     }
-    if (!isAdmin) setDesplazarAPresupuesto(true);
+    setDesplazarAPresupuesto(true);
     setSeleccionado(diaItem);
     setMensajeStatus("");
   };
