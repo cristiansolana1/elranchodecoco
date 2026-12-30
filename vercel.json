@@ -1,4 +1,5 @@
 {
+  "outputDirectory": "web-app/dist",
   "rewrites": [
     {
       "source": "/(.*)",
