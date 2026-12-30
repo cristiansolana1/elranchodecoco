@@ -643,23 +643,6 @@ const Calendar = ({
             </div>
           )}
 
-          {isAdmin && (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-gray-100 shadow-sm text-xs sm:text-sm font-semibold text-gray-700">
-              <div className="flex items-center gap-2">
-                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-emerald-500 shadow-sm inline-block" aria-hidden="true"></span>
-                <span>Disponible</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-rose-500 shadow-sm inline-block" aria-hidden="true"></span>
-                <span>Reservado</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-gray-500 shadow-sm inline-block" aria-hidden="true"></span>
-                <span>Bloqueado</span>
-              </div>
-            </div>
-          )}
-
           {/* Grilla del Calendario */}
           <div role="region" aria-label="Calendario de disponibilidad">
           <p id="calendar-keyboard-help" className="sr-only">
