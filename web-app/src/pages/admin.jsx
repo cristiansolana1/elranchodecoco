@@ -7,7 +7,7 @@ import {
   obtenerReservasDelPeriodo,
   actualizarReserva,
   crearReserva,
-  obtenerClientes,
+  buscarClientes,
   obtenerPagosReserva,
   registrarPagoReserva,
   registrarDevolucionSena
@@ -31,6 +31,8 @@ const obtenerRangoMes = (date) => ({
 const RESERVAS_POR_PAGINA = 20;
 
 const formatearImporte = (value) => `$${Number(value || 0).toLocaleString("es-AR")}`;
+const obtenerNombreCliente = (cliente) =>
+  `${cliente.firstName || ""} ${cliente.lastName || ""}`.trim() || cliente.id;
 
 const obtenerDevolucionesPendientes = (payment, payments) => {
   const devolucionesRegistradas = payments
@@ -61,9 +63,11 @@ const Admin = () => {
   const [hayMasReservas, setHayMasReservas] = useState(false);
   const [cargandoReservas, setCargandoReservas] = useState(true);
   const [cargandoDatos, setCargandoDatos] = useState(true);
-  const [clientes, setClientes] = useState([]);
-  const [clientesLoading, setClientesLoading] = useState(true);
-  const [clientesError, setClientesError] = useState("");
+  const [busquedaCliente, setBusquedaCliente] = useState("");
+  const [clientesEncontrados, setClientesEncontrados] = useState([]);
+  const [clienteSeleccionado, setClienteSeleccionado] = useState(null);
+  const [buscandoClientes, setBuscandoClientes] = useState(false);
+  const [errorBusquedaCliente, setErrorBusquedaCliente] = useState("");
   const [mensaje, setMensaje] = useState("");
   const [loading, setLoading] = useState(false);
   const [nuevaReserva, setNuevaReserva] = useState(() => ({
@@ -109,20 +113,6 @@ const Admin = () => {
     };
   }, [isAdmin]);
 
-  const cargarClientes = useCallback(async () => {
-    setClientesLoading(true);
-    setClientesError("");
-    try {
-      setClientes(await obtenerClientes());
-    } catch (error) {
-      console.error("Error al cargar clientes:", error);
-      setClientes([]);
-      setClientesError(error?.message || "No se pudieron consultar los perfiles de clientes.");
-    } finally {
-      setClientesLoading(false);
-    }
-  }, []);
-
   const cargarPaginaReservas = useCallback(async (cursor, pagina) => {
     setCargandoReservas(true);
     try {
@@ -150,14 +140,11 @@ const Admin = () => {
   const cargarDatos = useCallback(async () => {
     setCargandoDatos(true);
     try {
-      await Promise.all([
-        cargarClientes(),
-        cargarPaginaReservas(null, 1)
-      ]);
+      await cargarPaginaReservas(null, 1);
     } finally {
       setCargandoDatos(false);
     }
-  }, [cargarClientes, cargarPaginaReservas]);
+  }, [cargarPaginaReservas]);
 
   const actualizarPanel = async () => {
     setCalendarRefreshKey((current) => current + 1);
@@ -167,6 +154,39 @@ const Admin = () => {
   useEffect(() => {
     if (isAdmin) cargarDatos();
   }, [isAdmin, cargarDatos]);
+
+  useEffect(() => {
+    const termino = busquedaCliente.trim();
+    if (clienteSeleccionado || termino.length < 3) {
+      setClientesEncontrados([]);
+      setBuscandoClientes(false);
+      setErrorBusquedaCliente("");
+      return undefined;
+    }
+
+    let active = true;
+    const timeoutId = window.setTimeout(async () => {
+      setBuscandoClientes(true);
+      setErrorBusquedaCliente("");
+      try {
+        const results = await buscarClientes(termino);
+        if (active) setClientesEncontrados(results);
+      } catch (error) {
+        console.error("Error al buscar clientes:", error);
+        if (active) {
+          setClientesEncontrados([]);
+          setErrorBusquedaCliente("No se pudieron buscar clientes. Intenta nuevamente.");
+        }
+      } finally {
+        if (active) setBuscandoClientes(false);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [busquedaCliente, clienteSeleccionado]);
 
   const handleCambiarEstadoReserva = async (bookingId, nuevoEstado) => {
     setLoading(true);
@@ -186,7 +206,7 @@ const Admin = () => {
 
   const handleCrearReserva = async (event) => {
     event.preventDefault();
-    const cliente = clientes.find((item) => item.id === nuevaReserva.userId);
+    const cliente = clienteSeleccionado?.id === nuevaReserva.userId ? clienteSeleccionado : null;
     const importe = Number(nuevaReserva.totalArs);
     const startDate = new Date(`${nuevaReserva.date}T${nuevaReserva.startTime}:00`);
     const endDate = new Date(`${nuevaReserva.date}T${nuevaReserva.endTime}:00`);
@@ -245,6 +265,9 @@ const Admin = () => {
         updatedAt: Date.now()
       });
       setMensaje("Reserva creada y asignada al cliente.");
+      setClienteSeleccionado(null);
+      setBusquedaCliente("");
+      setClientesEncontrados([]);
       setNuevaReserva((current) => ({
         ...current,
         userId: "",
@@ -420,36 +443,76 @@ const Admin = () => {
           </p>
         </div>
 
-        {clientesLoading ? (
-          <p role="status" className="p-3 bg-purple-50 border border-purple-200 text-purple-900 rounded-lg text-sm">
-            Cargando perfiles de clientes...
-          </p>
-        ) : clientesError ? (
-          <p role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-lg text-sm">
-            No se pudieron cargar o normalizar los clientes: {clientesError}
-          </p>
-        ) : clientes.length === 0 ? (
-          <p className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-sm">
-            No hay perfiles en Firestore para asignar. Cada cliente necesita un documento en la colección users con su UID de Firebase.
-          </p>
-        ) : (
-          <form onSubmit={handleCrearReserva} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <form onSubmit={handleCrearReserva} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <label className="text-xs font-semibold text-gray-700 space-y-1">
               <span>Cliente</span>
-              <select
-                required
-                value={nuevaReserva.userId}
-                onChange={(event) => setNuevaReserva((current) => ({ ...current, userId: event.target.value }))}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">Selecciona un cliente</option>
-                {clientes.map((cliente) => (
-                  <option key={cliente.id} value={cliente.id}>
-                    {`${cliente.firstName || ""} ${cliente.lastName || ""}`.trim() || cliente.id}
-                    {cliente.whatsapp ? ` · ${cliente.whatsapp}` : ""}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <input
+                  type="search"
+                  required
+                  autoComplete="off"
+                  value={clienteSeleccionado
+                    ? `${obtenerNombreCliente(clienteSeleccionado)}${clienteSeleccionado.whatsapp ? ` · ${clienteSeleccionado.whatsapp}` : ""}`
+                    : busquedaCliente}
+                  onChange={(event) => {
+                    setBusquedaCliente(event.target.value);
+                    setClienteSeleccionado(null);
+                    setClientesEncontrados([]);
+                    setBuscandoClientes(event.target.value.trim().length >= 3);
+                    setNuevaReserva((current) => ({ ...current, userId: "" }));
+                  }}
+                  placeholder="Buscar por nombre o teléfono"
+                  aria-label="Buscar cliente por nombre o teléfono"
+                  aria-autocomplete="list"
+                  aria-expanded={!clienteSeleccionado && clientesEncontrados.length > 0}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+                {!clienteSeleccionado && clientesEncontrados.length > 0 && (
+                  <ul
+                    role="listbox"
+                    className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+                  >
+                    {clientesEncontrados.map((cliente) => (
+                      <li key={cliente.id} role="option" aria-selected="false">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClienteSeleccionado(cliente);
+                            setNuevaReserva((current) => ({ ...current, userId: cliente.id }));
+                            setClientesEncontrados([]);
+                            setErrorBusquedaCliente("");
+                          }}
+                          className="w-full px-3 py-2 text-left text-sm hover:bg-purple-50"
+                        >
+                          <span className="block font-semibold text-gray-800">{obtenerNombreCliente(cliente)}</span>
+                          {cliente.whatsapp && <span className="block text-xs text-gray-500">{cliente.whatsapp}</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              {clienteSeleccionado && (
+                <span className="block text-xs text-emerald-700">
+                  Cliente seleccionado: {obtenerNombreCliente(clienteSeleccionado)}
+                </span>
+              )}
+              {buscandoClientes && (
+                <span role="status" className="block text-xs text-purple-700">Buscando clientes...</span>
+              )}
+              {errorBusquedaCliente && (
+                <span role="alert" className="block text-xs text-rose-700">{errorBusquedaCliente}</span>
+              )}
+              {!clienteSeleccionado && busquedaCliente.trim().length > 0 && busquedaCliente.trim().length < 3 && (
+                <span className="block text-xs text-gray-500">Escribe al menos 3 caracteres para buscar.</span>
+              )}
+              {!clienteSeleccionado
+                && !buscandoClientes
+                && !errorBusquedaCliente
+                && busquedaCliente.trim().length >= 3
+                && clientesEncontrados.length === 0 && (
+                  <span className="block text-xs text-gray-500">No se encontraron clientes.</span>
+                )}
             </label>
 
             <label className="text-xs font-semibold text-gray-700 space-y-1">
@@ -532,7 +595,6 @@ const Admin = () => {
               </button>
             </div>
           </form>
-        )}
       </section>
 
       <Calendar

@@ -166,6 +166,8 @@ También puedes ejecutar los comandos dentro de `web-app` con `npm run <comando>
 
 Las reglas de `firestore.rules` permiten lecturas públicas de configuración y fechas bloqueadas, pero restringen las modificaciones a administradores y las reservas a usuarios autenticados.
 
+En administración, los clientes se buscan por prefijo de nombre o teléfono; no se descargan todos los perfiles al abrir el panel. La primera búsqueda crea los campos normalizados de búsqueda de perfiles existentes una sola vez. Las consultas posteriores están limitadas y usan los índices de `firestore.indexes.json`.
+
 ## Google Calendar
 
 Desde Ajustes de administración se puede configurar la URL del calendario destino. El panel administrativo permite añadir manualmente reservas confirmadas a ese Google Calendar mediante un enlace generado por `web-app/src/services/googleCalendar.js`.
@@ -197,11 +199,11 @@ Configura el proyecto activo:
 firebase use elranchodecoco
 ```
 
-Luego compila y publica las reglas y el hosting:
+Luego compila y publica las reglas, los índices de Firestore y el hosting:
 
 ```powershell
 npm run build
-firebase deploy --only firestore:rules,hosting
+firebase deploy --only firestore:rules,firestore:indexes,hosting
 ```
 
 La configuración de `firebase.json` publica `web-app/dist` y redirige todas las rutas al `index.html` para admitir React Router.

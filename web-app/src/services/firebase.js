@@ -16,9 +16,12 @@ import {
   where,
   orderBy,
   startAfter,
+  startAt,
+  endAt,
   limit,
   doc,
   setDoc,
+  writeBatch,
   runTransaction,
   increment
 } from "firebase/firestore";
@@ -55,6 +58,11 @@ export const db = dbInstance;
 const PROPERTY_CONFIG_CACHE_MS = 60 * 1000;
 const propertyConfigCache = new Map();
 const profileRequests = new Map();
+const CLIENT_SEARCH_INDEX_VERSION = 1;
+const CLIENT_SEARCH_CACHE_MS = 30 * 1000;
+const CLIENT_SEARCH_RESULT_LIMIT = 5;
+const clientSearchCache = new Map();
+let clientSearchIndexPromise = null;
 
 const obtenerDocumentoConfig = async (configId) => {
   if (!db) return null;
@@ -216,27 +224,119 @@ export const crearReserva = async (booking) => {
 const normalizarRol = (role) =>
   String(role || "").trim().toLowerCase() === "admin" ? "admin" : "client";
 
-export const obtenerClientes = async () => {
+const normalizarTextoBusqueda = (value) => String(value || "")
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .trim()
+  .replace(/\s+/g, " ")
+  .toLowerCase();
+
+const crearCamposBusquedaCliente = ({ firstName = "", lastName = "", whatsapp = "" }) => ({
+  searchName: normalizarTextoBusqueda(`${firstName} ${lastName}`),
+  searchNameReverse: normalizarTextoBusqueda(`${lastName} ${firstName}`),
+  searchPhone: String(whatsapp).replace(/\D/g, "")
+});
+
+const asegurarIndiceBusquedaClientes = () => {
+  if (!db) return Promise.resolve();
+  if (clientSearchIndexPromise) return clientSearchIndexPromise;
+
+  clientSearchIndexPromise = (async () => {
+    const markerRef = doc(db, "propertyConfig", "clientSearchIndex");
+    const marker = await getDoc(markerRef);
+    if (marker.exists() && marker.data().version >= CLIENT_SEARCH_INDEX_VERSION) return;
+
+    let lastProfile = null;
+    let pageSize = 400;
+    while (pageSize === 400) {
+      const constraints = [
+        where("role", "==", "client"),
+        orderBy("role"),
+        ...(lastProfile ? [startAfter(lastProfile)] : []),
+        limit(400)
+      ];
+      const snapshot = await getDocs(query(collection(db, "users"), ...constraints));
+      pageSize = snapshot.docs.length;
+      if (pageSize === 0) break;
+
+      const updates = snapshot.docs
+        .filter((userDoc) => {
+          const current = userDoc.data();
+          return typeof current.searchName !== "string"
+            || typeof current.searchNameReverse !== "string"
+            || typeof current.searchPhone !== "string";
+        })
+        .map((userDoc) => ({
+          ref: userDoc.ref,
+          fields: crearCamposBusquedaCliente(userDoc.data())
+        }));
+      const batch = writeBatch(db);
+      updates.forEach(({ ref, fields }) => batch.set(ref, fields, { merge: true }));
+      if (updates.length > 0) await batch.commit();
+      lastProfile = snapshot.docs[snapshot.docs.length - 1];
+    }
+
+    await setDoc(markerRef, {
+      version: CLIENT_SEARCH_INDEX_VERSION,
+      indexedAt: Date.now()
+    });
+  })().catch((error) => {
+    clientSearchIndexPromise = null;
+    throw error;
+  });
+
+  return clientSearchIndexPromise;
+};
+
+const compararClientes = (a, b) =>
+  `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`);
+
+export const buscarClientes = async (value) => {
+  const rawSearch = String(value || "").trim();
+  const normalizedName = normalizarTextoBusqueda(rawSearch);
+  const normalizedPhone = rawSearch.replace(/\D/g, "");
+  const isPhoneSearch = /^[+\d\s().-]+$/.test(rawSearch) && normalizedPhone.length >= 3;
+  const searchTerm = isPhoneSearch ? normalizedPhone : normalizedName;
+  if (searchTerm.length < 3) return [];
+
+  const cacheKey = `${isPhoneSearch ? "phone" : "name"}:${searchTerm}`;
+  const cached = clientSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CLIENT_SEARCH_CACHE_MS) return cached.clients;
+
   if (db) {
-    const snapshot = await getDocs(query(collection(db, "users"), where("role", "==", "client")));
-    return snapshot.docs
-      .map(userDoc => ({ ...userDoc.data(), id: userDoc.id, role: "client" }))
-      .sort((a, b) => `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`));
+    await asegurarIndiceBusquedaClientes();
+    const searchField = isPhoneSearch ? "searchPhone" : null;
+    const searchFields = searchField ? [searchField] : ["searchName", "searchNameReverse"];
+    const snapshots = await Promise.all(searchFields.map((field) => getDocs(query(
+      collection(db, "users"),
+      where("role", "==", "client"),
+      orderBy(field),
+      startAt(searchTerm),
+      endAt(`${searchTerm}\uf8ff`),
+      limit(CLIENT_SEARCH_RESULT_LIMIT)
+    ))));
+    const clientsById = new Map();
+    snapshots.forEach((snapshot) => snapshot.docs.forEach((userDoc) => {
+      clientsById.set(userDoc.id, { ...userDoc.data(), id: userDoc.id, role: "client" });
+    }));
+    const clients = Array.from(clientsById.values()).sort(compararClientes);
+    clientSearchCache.set(cacheKey, { clients, timestamp: Date.now() });
+    if (clientSearchCache.size > 50) clientSearchCache.delete(clientSearchCache.keys().next().value);
+    return clients;
   }
 
-  try {
-    const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
-    Object.keys(profiles).forEach((userId) => {
-      profiles[userId].role = normalizarRol(profiles[userId].role);
-    });
-    localStorage.setItem("rancho_mock_profiles", JSON.stringify(profiles));
-    return Object.entries(profiles)
-      .filter(([, profile]) => profile.role === "client")
-      .map(([id, profile]) => ({ id, ...profile }))
-      .sort((a, b) => `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`));
-  } catch {
-    return [];
-  }
+  const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
+  const clients = Object.entries(profiles)
+    .filter(([, profile]) => normalizarRol(profile.role) === "client")
+    .map(([id, profile]) => ({ id, ...profile, ...crearCamposBusquedaCliente(profile) }))
+    .filter((profile) => isPhoneSearch
+      ? profile.searchPhone.startsWith(searchTerm)
+      : profile.searchName.startsWith(searchTerm) || profile.searchNameReverse.startsWith(searchTerm))
+    .sort(compararClientes)
+    .slice(0, CLIENT_SEARCH_RESULT_LIMIT * (isPhoneSearch ? 1 : 2));
+  clientSearchCache.set(cacheKey, { clients, timestamp: Date.now() });
+  if (clientSearchCache.size > 50) clientSearchCache.delete(clientSearchCache.keys().next().value);
+  return clients;
 };
 
 export const obtenerPaginaReservas = async ({ pageSize = 20, cursor = null } = {}) => {
@@ -695,23 +795,29 @@ export const guardarPerfilUsuario = async (userId, profileData) => {
     const profileRef = doc(db, "users", userId);
     const profileSnapshot = await getDoc(profileRef);
     const role = profileSnapshot.exists() ? profileSnapshot.data().role : null;
+    const mergedProfile = { ...(profileSnapshot.exists() ? profileSnapshot.data() : {}), ...profileData };
     await setDoc(profileRef, {
       ...profileData,
+      ...crearCamposBusquedaCliente(mergedProfile),
       role: role || "client",
       updatedAt: new Date().getTime()
     }, { merge: true });
+    clientSearchCache.clear();
     return;
   }
-  try {
-    const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
-    profiles[userId] = {
-      ...profiles[userId],
-      ...profileData,
-      role: profiles[userId]?.role || "client",
-      updatedAt: new Date().getTime()
-    };
-    localStorage.setItem("rancho_mock_profiles", JSON.stringify(profiles));
-  } catch {}
+  const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
+  const mergedProfile = {
+    ...profiles[userId],
+    ...profileData
+  };
+  profiles[userId] = {
+    ...mergedProfile,
+    ...crearCamposBusquedaCliente(mergedProfile),
+    role: profiles[userId]?.role || "client",
+    updatedAt: new Date().getTime()
+  };
+  localStorage.setItem("rancho_mock_profiles", JSON.stringify(profiles));
+  clientSearchCache.clear();
 };
 
 export const obtenerPerfilUsuario = async (userId) => {

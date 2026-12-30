@@ -14,14 +14,26 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(["role", "firstName", "lastName", "whatsapp", "updatedAt"])
+        && request.resource.data.keys().hasOnly([
+          "role", "firstName", "lastName", "whatsapp",
+          "searchName", "searchNameReverse", "searchPhone", "updatedAt"
+        ])
         && request.resource.data.role == "client"
+        && request.resource.data.searchName is string
+        && request.resource.data.searchNameReverse is string
+        && request.resource.data.searchPhone is string
       );
       allow update: if isAdmin() || (
         request.auth != null
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(["role", "firstName", "lastName", "whatsapp", "updatedAt"])
+          .hasOnly([
+            "role", "firstName", "lastName", "whatsapp",
+            "searchName", "searchNameReverse", "searchPhone", "updatedAt"
+          ])
+        && request.resource.data.searchName is string
+        && request.resource.data.searchNameReverse is string
+        && request.resource.data.searchPhone is string
         && (
           request.resource.data.role == resource.data.role
           || (!("role" in resource.data) && request.resource.data.role == "client")

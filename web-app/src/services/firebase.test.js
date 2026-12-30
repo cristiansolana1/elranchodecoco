@@ -9,6 +9,8 @@ import {
   obtenerPagosReserva,
   obtenerReservasUsuario,
   obtenerUrlGoogleCalendar,
+  buscarClientes,
+  guardarPerfilUsuario,
   guardarUrlGoogleCalendar,
   registrarDevolucionSena,
   registrarPagoReserva
@@ -100,5 +102,45 @@ describe("registrarDevolucionSena", () => {
 
     const bookings = await obtenerReservasUsuario("client-1");
     expect(bookings[0].paidArs).toBe(40);
+  });
+});
+
+describe("búsqueda de clientes", () => {
+  let values;
+
+  beforeEach(() => {
+    values = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (key) => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value)
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("normaliza nombre y teléfono al guardar y busca por ambos campos", async () => {
+    await guardarPerfilUsuario("client-1", {
+      firstName: "José",
+      lastName: "Pérez",
+      whatsapp: "+54 9 (388) 600-1234"
+    });
+
+    await expect(buscarClientes("PÉREZ")).resolves.toEqual([
+      expect.objectContaining({ id: "client-1", searchNameReverse: "perez jose" })
+    ]);
+    await expect(buscarClientes("549388600")).resolves.toEqual([
+      expect.objectContaining({ id: "client-1", searchPhone: "5493886001234" })
+    ]);
+    expect(JSON.parse(values.get("rancho_mock_profiles"))["client-1"]).toMatchObject({
+      searchName: "jose perez",
+      searchNameReverse: "perez jose",
+      searchPhone: "5493886001234"
+    });
+  });
+
+  it("ignora términos demasiado cortos", async () => {
+    await expect(buscarClientes("jo")).resolves.toEqual([]);
   });
 });
