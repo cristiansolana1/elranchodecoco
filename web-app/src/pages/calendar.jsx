@@ -557,6 +557,11 @@ const Calendar = ({
 
   const mesAnteriorDeshabilitado = !puedeNavegarAlMes(mesActual, -1, hoyActual);
   const mesSiguienteDeshabilitado = !puedeNavegarAlMes(mesActual, 1, hoyActual);
+  const mesSiguiente = new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 1);
+  const etiquetaMesSiguiente = mesSiguiente.toLocaleDateString("es-AR", {
+    month: "long",
+    year: "numeric"
+  });
 
   return (
     <div className="p-2 sm:p-4 max-w-4xl mx-auto space-y-4">
@@ -578,14 +583,21 @@ const Calendar = ({
           const occupancy = validDays.length > 0 ? (occupiedDays.length / validDays.length) * 100 : 0;
           if (occupancy >= 40) {
             return (
-              <div className="bg-gradient-to-r from-amber-500 to-orange-600 text-white p-3.5 px-4 rounded-2xl shadow-md flex items-center justify-between gap-3 text-xs sm:text-sm font-bold animate-fade-in">
+              <div className="bg-gradient-to-r from-amber-500 to-orange-600 text-white p-3.5 px-4 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm font-bold animate-fade-in">
                 <div className="flex items-center gap-2.5">
                   <span className="text-lg">🔥</span>
                   <span>¡Alta demanda este mes! Ya hay un {Math.round(occupancy)}% de ocupación. Quedan pocos días libres.</span>
                 </div>
-                <span className="bg-white/25 px-2.5 py-1 rounded-xl text-[11px] uppercase tracking-wider shrink-0 hidden sm:inline-block">
-                  Reserva anticipada
-                </span>
+                <button
+                  type="button"
+                  onClick={() => cambiarMes(1)}
+                  disabled={mesSiguienteDeshabilitado}
+                  aria-label={`Ver disponibilidad de ${etiquetaMesSiguiente}`}
+                  title={mesSiguienteDeshabilitado ? "No hay más meses disponibles para consultar" : `Ver ${etiquetaMesSiguiente}`}
+                  className="bg-white/25 px-2.5 py-1 rounded-xl text-[11px] uppercase tracking-wider shrink-0 transition-colors hover:bg-white/35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Próximo mes: {etiquetaMesSiguiente}
+                </button>
               </div>
             );
           }
