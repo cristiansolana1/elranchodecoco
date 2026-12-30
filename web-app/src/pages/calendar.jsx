@@ -912,7 +912,7 @@ const Calendar = ({
                 {extraHoursCount > 0 && (
                   <div className="p-2.5 bg-purple-100/90 border border-purple-200 rounded-lg text-xs text-purple-950 flex flex-wrap justify-between gap-2 font-medium">
                     <span>Estadía base 6 hs ({presupuestoActual.totalArsFormatted}) + {extraHoursCount} hr{extraHoursCount > 1 ? "s" : ""} extra ({formatARS(extraHoursTotalArs)})</span>
-                    <span className="font-bold text-purple-900">Total Estancia: {formatARS(grandTotalArs)}</span>
+                    <span className="font-bold text-purple-900">Total + Seña: {formatARS(grandTotalArs)}</span>
                   </div>
                 )}
                 {presupuestoActual.inquiryIncreasePercent > 0 && (
