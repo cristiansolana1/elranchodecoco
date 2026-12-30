@@ -114,6 +114,11 @@ describe("generarDiasDelMes", () => {
     expect(puedeNavegarAlMes(new Date(2026, 11, 1), 1, new Date(2026, 11, 10))).toBe(true);
   });
 
+  it("restricts month navigation to a 6-month horizon from today", () => {
+    expect(puedeNavegarAlMes(month, 6, today)).toBe(true);
+    expect(puedeNavegarAlMes(month, 7, today)).toBe(false);
+  });
+
   it("shows blocked and pending dates with distinct states", () => {
     const days = generarDiasDelMes(month, [{
       startDate: new Date(2026, 5, 12, 9).getTime(),

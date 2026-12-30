@@ -69,10 +69,11 @@ const etiquetasCortasEstado = {
   bloqueado: "Bloq."
 };
 
-export function puedeNavegarAlMes(fechaBase, offset, today = new Date()) {
+export function puedeNavegarAlMes(fechaBase, offset, today = new Date(), maxMonthsAhead = 6) {
   const mesDestino = new Date(fechaBase.getFullYear(), fechaBase.getMonth() + offset, 1);
   const mesActual = new Date(today.getFullYear(), today.getMonth(), 1);
-  return mesDestino >= mesActual;
+  const mesMaximo = new Date(today.getFullYear(), today.getMonth() + maxMonthsAhead, 1);
+  return mesDestino >= mesActual && mesDestino <= mesMaximo;
 }
 
 export function generarDiasDelMes(
@@ -555,6 +556,7 @@ const Calendar = ({
   };
 
   const mesAnteriorDeshabilitado = !puedeNavegarAlMes(mesActual, -1, hoyActual);
+  const mesSiguienteDeshabilitado = !puedeNavegarAlMes(mesActual, 1, hoyActual);
 
   return (
     <div className="p-2 sm:p-4 max-w-4xl mx-auto space-y-4">
@@ -630,7 +632,9 @@ const Calendar = ({
             type="button"
             onClick={() => cambiarMes(1)}
             aria-label="Mes siguiente"
-            className="min-h-11 px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors flex items-center justify-center gap-1"
+            title={mesSiguienteDeshabilitado ? "Solo es posible reservar hasta 6 meses hacia adelante" : "Ver mes siguiente"}
+            disabled={mesSiguienteDeshabilitado}
+            className="min-h-11 px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40 flex items-center justify-center gap-1"
           >
             <span>Siguiente</span> &rarr;
           </button>
