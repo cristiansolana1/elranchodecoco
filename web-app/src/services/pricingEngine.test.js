@@ -102,12 +102,18 @@ describe("calcularPresupuesto - Matriz de Precios Oficial", () => {
     const base = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 0 });
     const c1 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 1 });
     const c2 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 2 });
+    const c3 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 3 });
     const c4 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 4 });
+    const c5 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 5 });
+    const c10 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 10 });
 
     expect(base.inquiryIncreasePercent).toBe(0);
     expect(c1.inquiryIncreasePercent).toBe(0);
     expect(c2.inquiryIncreasePercent).toBe(1);
+    expect(c3.inquiryIncreasePercent).toBe(1);
     expect(c4.inquiryIncreasePercent).toBe(2);
+    expect(c5.inquiryIncreasePercent).toBe(2);
+    expect(c10.inquiryIncreasePercent).toBe(5);
 
     expect(c2.totalArs).toBeGreaterThanOrEqual(base.totalArs);
     expect(c4.totalArs).toBeGreaterThanOrEqual(c2.totalArs);

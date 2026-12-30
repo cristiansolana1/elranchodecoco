@@ -30,7 +30,7 @@ describe("obtenerEventosGoogleCalendar", () => {
 
     expect(firstEvents).toEqual([]);
     expect(secondEvents).toEqual([]);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("applies the proxy timeout while reading the response body", async () => {

@@ -54,7 +54,6 @@ export function calcularPresupuesto(fechaInput, options = {}) {
     depositFiestasArs = CONFIG_BASE.depositFiestasArs,
     minRentFloorUsd = CONFIG_BASE.minRentFloorUsd,
     inquiriesCount = 0,
-    hasInquiriesLessThan7Days = false,
     todayOverride = null
   } = options;
 

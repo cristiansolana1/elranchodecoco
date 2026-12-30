@@ -232,6 +232,7 @@ const Calendar = ({ showHeader = true }) => {
   const [focusFechaPendiente, setFocusFechaPendiente] = useState(null);
   const dayButtonRefs = useRef(new Map());
   const availabilityRequestId = useRef(0);
+  const availabilityCache = useRef(new Map());
   const presupuestoRef = useRef(null);
   const [desplazarAPresupuesto, setDesplazarAPresupuesto] = useState(false);
 
@@ -319,17 +320,29 @@ const Calendar = ({ showHeader = true }) => {
     return () => window.clearTimeout(timer);
   }, [hoyActual]);
 
-  const cargarDatos = useCallback(async () => {
+  const cargarDatos = useCallback(async (force = false) => {
     const requestId = ++availabilityRequestId.current;
     setLoadingAvailability(true);
     setAvailabilityError("");
+    const startDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth(), 1));
+    const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
+    const cacheKey = `${startDateKey}:${endDateKey}:${isAdmin ? "admin" : user?.uid || "public"}`;
+    const cached = availabilityCache.current.get(cacheKey);
+    if (!force && cached && Date.now() - cached.timestamp < 60 * 1000) {
+      setFechasBloqueadas(cached.fechasBloqueadas);
+      setReservas(cached.reservas);
+      setConsultasPeriodo(cached.consultasPeriodo);
+      setGoogleEvents(cached.googleEvents);
+      setLoadingAvailability(false);
+      return;
+    }
+
     setFechasBloqueadas([]);
     setReservas([]);
     setGoogleEvents([]);
     setConsultasPeriodo({});
-    const startDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth(), 1));
-    const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
-    const googleEventsPromise = Promise.allSettled([obtenerEventosGoogleCalendar()]);
+
+    const googleEventsPromise = obtenerEventosGoogleCalendar();
     const results = await Promise.allSettled([
       obtenerFechasBloqueadas(startDateKey, endDateKey),
       user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([]),
@@ -338,6 +351,10 @@ const Calendar = ({ showHeader = true }) => {
     if (requestId !== availabilityRequestId.current) return;
 
     const errors = [];
+
+    let reservasPeriodo = [];
+    let bloqueosPeriodo = [];
+    let consultasMap = {};
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
@@ -348,24 +365,39 @@ const Calendar = ({ showHeader = true }) => {
       }
 
       const value = result.value || [];
-      if (index === 0) setFechasBloqueadas(value);
-      if (index === 1) setReservas(value);
-      if (index === 2) setConsultasPeriodo(result.value || {});
+      if (index === 0) bloqueosPeriodo = value;
+      if (index === 1) reservasPeriodo = value;
+      if (index === 2) consultasMap = result.value || {};
     });
 
-    const [googleResult] = await googleEventsPromise;
-    if (requestId !== availabilityRequestId.current) return;
-    if (googleResult.status === "fulfilled") {
-      setGoogleEvents(googleResult.value || []);
-    } else {
-      console.error("No se pudo cargar Google Calendar:", googleResult.reason);
-      errors.push("Google Calendar");
-    }
+    setFechasBloqueadas(bloqueosPeriodo);
+    setReservas(reservasPeriodo);
+    setConsultasPeriodo(consultasMap);
+
+    const cacheEntry = {
+      timestamp: Date.now(),
+      fechasBloqueadas: bloqueosPeriodo,
+      reservas: reservasPeriodo,
+      consultasPeriodo: consultasMap,
+      googleEvents: []
+    };
+    availabilityCache.current.set(cacheKey, cacheEntry);
 
     if (errors.length > 0) {
       setAvailabilityError("No pudimos verificar toda la disponibilidad. Actualiza para volver a intentarlo.");
     }
     setLoadingAvailability(false);
+
+    try {
+      const googleEventsValue = await googleEventsPromise;
+      if (requestId !== availabilityRequestId.current) return;
+      setGoogleEvents(googleEventsValue || []);
+      cacheEntry.googleEvents = googleEventsValue || [];
+    } catch (error) {
+      if (requestId !== availabilityRequestId.current) return;
+      console.error("No se pudo cargar Google Calendar:", error);
+      setAvailabilityError((current) => current || "No pudimos sincronizar Google Calendar.");
+    }
   }, [user, isAdmin, mesActual]);
 
   useEffect(() => {
@@ -420,7 +452,7 @@ const Calendar = ({ showHeader = true }) => {
   // Actualizar presupuesto al seleccionar fecha
   useEffect(() => {
     if (seleccionado && seleccionado.fechaObj) {
-      const inquiriesCount = consultasPeriodo[seleccionado.fechaIso] || 0;
+      const inquiriesCount = consultasPeriodo[seleccionado.fecha] || 0;
       const presupuesto = calcularPresupuesto(seleccionado.fechaObj, { bnaRate, inquiriesCount, ...pricingConfig });
       setPresupuestoActual(presupuesto);
     } else {
@@ -538,7 +570,7 @@ const Calendar = ({ showHeader = true }) => {
         await bloquearFecha(seleccionado.fecha, "Bloqueado por Administrador");
         setMensajeStatus(`Fecha ${seleccionado.fecha} bloqueada.`);
       }
-      await cargarDatos();
+      await cargarDatos(true);
     } catch (err) {
       console.error(err);
       setMensajeStatus("Error al cambiar estado de fecha: " + err.message);
@@ -627,7 +659,7 @@ const Calendar = ({ showHeader = true }) => {
               <span>⚠️ {availabilityError} Las fechas sin verificar no se muestran como disponibles.</span>
               <button
                 type="button"
-                onClick={cargarDatos}
+                onClick={() => cargarDatos(true)}
                 disabled={loadingAvailability}
                 className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-xs transition-colors"
               >
@@ -928,7 +960,7 @@ const Calendar = ({ showHeader = true }) => {
                   {seleccionado.estado === "desconocido" && (
                     <button
                       type="button"
-                      onClick={cargarDatos}
+                      onClick={() => cargarDatos(true)}
                       className="px-4 py-2.5 rounded-xl border border-purple-200 text-purple-800 font-bold text-sm"
                     >
                       Reintentar consulta

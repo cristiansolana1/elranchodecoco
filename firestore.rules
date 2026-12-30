@@ -116,7 +116,16 @@ service cloud.firestore {
     // --- INQUIRIES ---
     match /inquiries/{dateKey} {
       allow read: if true;
-      allow create, update: if true;
+      allow create: if
+        request.resource.data.keys().hasOnly(["date", "count"])
+        && request.resource.data.date == dateKey
+        && request.resource.data.count is number
+        && request.resource.data.count == 1;
+      allow update: if
+        request.resource.data.keys().hasOnly(["date", "count"])
+        && request.resource.data.date == dateKey
+        && request.resource.data.count is number
+        && request.resource.data.count == resource.data.count + 1;
       allow delete: if isAdmin();
     }
   }

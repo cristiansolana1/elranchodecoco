@@ -198,32 +198,36 @@ export async function obtenerEventosGoogleCalendar({ force = false } = {}) {
   if (existingRequest) return existingRequest;
 
   const request = (async () => {
-    for (const proxyUrl of proxies) {
+    const proxyRequests = proxies.map(async (proxyUrl) => {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
         const cacheBuster = proxyUrl.includes("?") ? `&` : `?`;
-        let response;
-        let text;
         try {
-          response = await fetch(`${proxyUrl}${cacheBuster}_=${Date.now()}`, { signal: controller.signal });
-          if (response.ok) text = await response.text();
+          const response = await fetch(`${proxyUrl}${cacheBuster}_=${Date.now()}`, { signal: controller.signal });
+          if (!response.ok) throw new Error(`Proxy respondió con ${response.status}`);
+          const text = await response.text();
+          if (!text.includes("BEGIN:VCALENDAR")) throw new Error("La respuesta no contiene un calendario iCal.");
+          return text;
         } finally {
           clearTimeout(timeoutId);
         }
-
-        if (response.ok && text && text.includes("BEGIN:VCALENDAR")) {
-          const events = parseICalEvents(text);
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), events }));
-          } catch {
-            // El navegador puede bloquear el almacenamiento local.
-          }
-          return events;
-        }
       } catch (err) {
-        console.warn("Proxy iCal no disponible, intentando siguiente:", err.message);
+        throw new Error(err.message);
       }
+    });
+
+    try {
+      const text = await Promise.any(proxyRequests);
+      const events = parseICalEvents(text);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), events }));
+      } catch {
+        // El navegador puede bloquear el almacenamiento local.
+      }
+      return events;
+    } catch {
+      // Todos los proxies fallaron.
     }
     try {
       const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
