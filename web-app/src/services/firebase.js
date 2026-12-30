@@ -755,4 +755,62 @@ export const registrarConsultaWhatsApp = async (dateKey) => {
   } catch {}
 };
 
+export const obtenerConsultasFecha = async (dateKey) => {
+  if (db) {
+    try {
+      const ref = doc(db, "inquiries", dateKey);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        return Number(snap.data().count || 0);
+      }
+      return 0;
+    } catch (err) {
+      console.error("Error al obtener consultas de la fecha:", err);
+      return 0;
+    }
+  }
+  try {
+    const inquiries = JSON.parse(localStorage.getItem("rancho_mock_inquiries") || "{}");
+    return Number(inquiries[dateKey]?.count || 0);
+  } catch {
+    return 0;
+  }
+};
+
+export const obtenerConsultasPeriodo = async (startDateKey, endDateKey) => {
+  if (db) {
+    try {
+      const q = query(
+        collection(db, "inquiries"),
+        where("date", ">=", startDateKey),
+        where("date", "<=", endDateKey)
+      );
+      const querySnap = await getDocs(q);
+      const result = {};
+      querySnap.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.date) {
+          result[data.date] = Number(data.count || 0);
+        }
+      });
+      return result;
+    } catch (err) {
+      console.error("Error al obtener consultas del período:", err);
+      return {};
+    }
+  }
+  try {
+    const inquiries = JSON.parse(localStorage.getItem("rancho_mock_inquiries") || "{}");
+    const result = {};
+    Object.keys(inquiries).forEach((dateKey) => {
+      if (dateKey >= startDateKey && dateKey <= endDateKey) {
+        result[dateKey] = Number(inquiries[dateKey]?.count || 0);
+      }
+    });
+    return result;
+  } catch {
+    return {};
+  }
+};
+
 

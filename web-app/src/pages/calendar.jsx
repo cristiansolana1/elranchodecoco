@@ -8,6 +8,7 @@ import {
   obtenerFechasBloqueadas,
   obtenerNumeroWhatsApp,
   registrarConsultaWhatsApp,
+  obtenerConsultasPeriodo,
   obtenerConfigDolar,
   obtenerConfiguracionNegocio
 } from "../services/firebase";
@@ -90,7 +91,8 @@ export function generarDiasDelMes(
     cleaningFeeUsd = CONFIG_BASE.cleaningFeeUsd,
     depositRegularArs = CONFIG_BASE.depositRegularArs,
     depositFiestasArs = CONFIG_BASE.depositFiestasArs,
-    minRentFloorUsd = CONFIG_BASE.minRentFloorUsd
+    minRentFloorUsd = CONFIG_BASE.minRentFloorUsd,
+    consultasMap = {}
   } = {}
 ) {
   const año = fechaBase.getFullYear();
@@ -168,13 +170,15 @@ export function generarDiasDelMes(
 
     let presupuestoDia = null;
     if (showPrices && (estado === "disponible" || estado === "consultar")) {
+      const inquiriesCount = consultasMap[key] || 0;
       presupuestoDia = calcularPresupuesto(fechaObj, {
         bnaRate,
         baseRentUsd,
         cleaningFeeUsd,
         depositRegularArs,
         depositFiestasArs,
-        minRentFloorUsd
+        minRentFloorUsd,
+        inquiriesCount
       });
     }
 
@@ -220,6 +224,7 @@ const Calendar = ({ showHeader = true }) => {
   const [presupuestoActual, setPresupuestoActual] = useState(null);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("15:00");
+  const [consultasPeriodo, setConsultasPeriodo] = useState({});
   const [mensajeStatus, setMensajeStatus] = useState("");
   const [loadingAction, setLoadingAction] = useState(false);
   const [loadingAvailability, setLoadingAvailability] = useState(true);
@@ -321,12 +326,14 @@ const Calendar = ({ showHeader = true }) => {
     setFechasBloqueadas([]);
     setReservas([]);
     setGoogleEvents([]);
+    setConsultasPeriodo({});
     const startDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth(), 1));
     const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
     const googleEventsPromise = Promise.allSettled([obtenerEventosGoogleCalendar()]);
     const results = await Promise.allSettled([
       obtenerFechasBloqueadas(startDateKey, endDateKey),
-      user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([])
+      user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([]),
+      obtenerConsultasPeriodo(startDateKey, endDateKey)
     ]);
     if (requestId !== availabilityRequestId.current) return;
 
@@ -334,15 +341,16 @@ const Calendar = ({ showHeader = true }) => {
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        const source = ["bloqueos", "reservas"][index];
+        const source = ["bloqueos", "reservas", "consultas"][index];
         console.error(`No se pudo cargar ${source}:`, result.reason);
-        errors.push(source);
+        if (index < 2) errors.push(source);
         return;
       }
 
       const value = result.value || [];
       if (index === 0) setFechasBloqueadas(value);
       if (index === 1) setReservas(value);
+      if (index === 2) setConsultasPeriodo(result.value || {});
     });
 
     const [googleResult] = await googleEventsPromise;
@@ -373,8 +381,9 @@ const Calendar = ({ showHeader = true }) => {
     availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
     today: hoyActual,
     bnaRate,
+    consultasMap: consultasPeriodo,
     ...pricingConfig
-  }), [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, mostrarPrecios, loadingAvailability, availabilityError, hoyActual, bnaRate, pricingConfig]);
+  }), [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, mostrarPrecios, loadingAvailability, availabilityError, hoyActual, bnaRate, consultasPeriodo, pricingConfig]);
 
   useEffect(() => {
     setSeleccionado((current) => {
@@ -411,12 +420,13 @@ const Calendar = ({ showHeader = true }) => {
   // Actualizar presupuesto al seleccionar fecha
   useEffect(() => {
     if (seleccionado && seleccionado.fechaObj) {
-      const presupuesto = calcularPresupuesto(seleccionado.fechaObj, { bnaRate, ...pricingConfig });
+      const inquiriesCount = consultasPeriodo[seleccionado.fechaIso] || 0;
+      const presupuesto = calcularPresupuesto(seleccionado.fechaObj, { bnaRate, inquiriesCount, ...pricingConfig });
       setPresupuestoActual(presupuesto);
     } else {
       setPresupuestoActual(null);
     }
-  }, [seleccionado, bnaRate, pricingConfig]);
+  }, [seleccionado, bnaRate, pricingConfig, consultasPeriodo]);
 
   useEffect(() => {
     if (!desplazarAPresupuesto || isAdmin || !presupuestoActual || !presupuestoRef.current) return;
@@ -835,6 +845,12 @@ const Calendar = ({ showHeader = true }) => {
                   <div className="p-2.5 bg-purple-100/90 border border-purple-200 rounded-lg text-xs text-purple-950 flex flex-wrap justify-between gap-2 font-medium">
                     <span>Estadía base 6 hs ({presupuestoActual.totalArsFormatted}) + {extraHoursCount} hr{extraHoursCount > 1 ? "s" : ""} extra ({formatARS(extraHoursTotalArs)})</span>
                     <span className="font-bold text-purple-900">Total Estancia: {formatARS(grandTotalArs)}</span>
+                  </div>
+                )}
+                {presupuestoActual.inquiryIncreasePercent > 0 && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center justify-between font-medium">
+                    <span>🔥 Ajuste por alta demanda ({presupuestoActual.inquiriesCount} consultas previas en esta fecha)</span>
+                    <span className="font-bold text-amber-900">+{presupuestoActual.inquiryIncreasePercent}%</span>
                   </div>
                 )}
               </div>

@@ -120,9 +120,13 @@ export function calcularPresupuesto(fechaInput, options = {}) {
     categoriaNombre = "Temporada Media";
   }
 
-  // 2. Calcular Factor de Anticipación (Lead Time)
+  // 2. Calcular Factor de Anticipación (Lead Time) e Incremento por Consultas (+1% cada 2 consultas)
   let leadTimeFactor = 1.0;
   let validityHours = 48;
+
+  const countNumerico = Number(inquiriesCount) || 0;
+  const inquiryIncreasePercent = Math.floor(Math.max(0, countNumerico) / 2) * 1;
+  const inquiryFactor = 1.0 + (inquiryIncreasePercent / 100);
 
   if (!esFiestaEspecial) {
     let hoy;
@@ -147,9 +151,7 @@ export function calcularPresupuesto(fechaInput, options = {}) {
       leadTimeFactor = 0.90; // -10% por reserva anticipada
     } else if (daysInAdvance < 7) {
       validityHours = 24;
-      if (inquiriesCount >= 2 || hasInquiriesLessThan7Days) {
-        leadTimeFactor = 1.10; // +10% alta demanda
-      } else if (esFinde || esFeriado) {
+      if (esFinde || esFeriado) {
         leadTimeFactor = 0.90; // -10% último minuto finde
       } else {
         leadTimeFactor = 0.85; // -15% último minuto semana
@@ -160,7 +162,7 @@ export function calcularPresupuesto(fechaInput, options = {}) {
   }
 
   // 3. Aplicar Fórmula de Alquiler en USD y Tope Mínimo (-50%)
-  const rawRentUsd = baseRentUsd * seasonFactor * leadTimeFactor;
+  const rawRentUsd = baseRentUsd * seasonFactor * leadTimeFactor * inquiryFactor;
   const rentUsd = Math.max(rawRentUsd, minRentFloorUsd);
   const totalUsd = rentUsd + cleaningFeeUsd;
 
@@ -186,6 +188,9 @@ export function calcularPresupuesto(fechaInput, options = {}) {
     fechaLegible,
     categoriaNombre,
     bnaRate,
+    inquiriesCount: countNumerico,
+    inquiryIncreasePercent,
+    inquiryFactor,
     timeSlot: "09:00 a 21:00 hs (Bloque de 6 hs diurno)",
     totalArs,
     totalArsFormatted: formatARS(totalArs),

@@ -97,4 +97,19 @@ describe("calcularPresupuesto - Matriz de Precios Oficial", () => {
     expect(decoded).toContain("Horas extras (2 hrs):");
     expect(decoded).toContain("Presupuesto Total Estimado:");
   });
+
+  it("aplica +1% de incremento por cada 2 consultas acumuladas sobre la fecha", () => {
+    const base = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 0 });
+    const c1 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 1 });
+    const c2 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 2 });
+    const c4 = calcularPresupuesto("2027-03-24", { bnaRate: defaultRate, todayOverride: "2027-03-14", inquiriesCount: 4 });
+
+    expect(base.inquiryIncreasePercent).toBe(0);
+    expect(c1.inquiryIncreasePercent).toBe(0);
+    expect(c2.inquiryIncreasePercent).toBe(1);
+    expect(c4.inquiryIncreasePercent).toBe(2);
+
+    expect(c2.totalArs).toBeGreaterThanOrEqual(base.totalArs);
+    expect(c4.totalArs).toBeGreaterThanOrEqual(c2.totalArs);
+  });
 });
