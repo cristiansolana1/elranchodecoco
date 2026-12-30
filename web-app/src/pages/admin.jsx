@@ -18,7 +18,6 @@ import {
   GOOGLE_CALENDAR_ID,
   generarEnlaceGoogleCalendar
 } from "../services/googleCalendar";
-import Calendar from "./calendar";
 
 const obtenerFechaLocal = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -55,7 +54,6 @@ const Admin = () => {
   const [googleCalendarId, setGoogleCalendarId] = useState(GOOGLE_CALENDAR_ID);
   const [googleCalendarReady, setGoogleCalendarReady] = useState(false);
   const [googleCalendarConfigError, setGoogleCalendarConfigError] = useState(false);
-  const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
   const [todasLasReservas, setTodasLasReservas] = useState([]);
   const [cursoresPaginas, setCursoresPaginas] = useState([null]);
   const [paginaActual, setPaginaActual] = useState(1);
@@ -164,7 +162,6 @@ const Admin = () => {
   }, [cargarPaginaReservas, filtrosAplicados]);
 
   const actualizarPanel = async () => {
-    setCalendarRefreshKey((current) => current + 1);
     await cargarDatos();
   };
 
@@ -246,7 +243,6 @@ const Admin = () => {
       setTodasLasReservas((current) => current.map((booking) =>
         booking.id === bookingId ? { ...booking, status: nuevoEstado, updatedAt: Date.now() } : booking
       ));
-      setCalendarRefreshKey((current) => current + 1);
     } catch (err) {
       setMensaje("Error al actualizar reserva: " + err.message);
     } finally {
@@ -327,7 +323,6 @@ const Admin = () => {
         numPeople: "",
         notes: ""
       }));
-      setCalendarRefreshKey((current) => current + 1);
       await cargarPaginaReservas(null, 1, filtrosAplicados);
     } catch (err) {
       console.error("Error al crear reserva:", err);
@@ -506,7 +501,7 @@ const Admin = () => {
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Panel de Administración</h1>
-          <p className="text-sm text-gray-500">Gestión global de reservas y eventos de Google Calendar</p>
+          <p className="text-sm text-gray-500">Gestión global de reservas</p>
           <button
             type="button"
             onClick={actualizarPanel}
@@ -694,13 +689,6 @@ const Admin = () => {
             </div>
           </form>
       </section>
-
-      <Calendar
-        refreshKey={calendarRefreshKey}
-        onAddGoogleCalendar={abrirEnlaceSyncGoogleCalendar}
-        googleCalendarReady={googleCalendarReady}
-        googleCalendarConfigError={googleCalendarConfigError}
-      />
 
       {/* Lista de Reservas Registradas */}
       <div className="bg-white p-5 rounded-xl shadow border border-gray-200">
