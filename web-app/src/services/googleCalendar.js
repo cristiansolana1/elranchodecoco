@@ -13,6 +13,7 @@ export const ICAL_URL = `https://calendar.google.com/calendar/ical/${GOOGLE_CALE
 
 const EVENTS_CACHE_KEY = "elranchodecoco_google_calendar_events";
 const EVENTS_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const eventsRequests = new Map();
 
 const esIdGoogleCalendarValido = (value) =>
   typeof value === "string" && /^[^@\s/?#]+@[^@\s/?#]+$/.test(value);
@@ -171,7 +172,7 @@ function parseICalDate(str) {
 
 /**
  * Obtiene eventos públicos de Google Calendar mediante la URL iCal usando proxies CORS seguros de respaldo
- * con timeout corto de 4 segundos por proxy para no demorar la interfaz.
+ * con timeout de 5 segundos por proxy, incluyendo la lectura del contenido.
  */
 export async function obtenerEventosGoogleCalendar({ force = false } = {}) {
   const configuredLink = await obtenerLinkCalendario();
@@ -193,21 +194,25 @@ export async function obtenerEventosGoogleCalendar({ force = false } = {}) {
     // Sin caché local disponible.
   }
 
-  for (const proxyUrl of proxies) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const cacheBuster = proxyUrl.includes("?") ? `&` : `?`;
-      let response;
-      try {
-        response = await fetch(`${proxyUrl}${cacheBuster}_=${Date.now()}`, { signal: controller.signal });
-      } finally {
-        clearTimeout(timeoutId);
-      }
+  const existingRequest = eventsRequests.get(cacheKey);
+  if (existingRequest) return existingRequest;
 
-      if (response.ok) {
-        const text = await response.text();
-        if (text && text.includes("BEGIN:VCALENDAR")) {
+  const request = (async () => {
+    for (const proxyUrl of proxies) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const cacheBuster = proxyUrl.includes("?") ? `&` : `?`;
+        let response;
+        let text;
+        try {
+          response = await fetch(`${proxyUrl}${cacheBuster}_=${Date.now()}`, { signal: controller.signal });
+          if (response.ok) text = await response.text();
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        if (response.ok && text && text.includes("BEGIN:VCALENDAR")) {
           const events = parseICalEvents(text);
           try {
             localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), events }));
@@ -216,18 +221,25 @@ export async function obtenerEventosGoogleCalendar({ force = false } = {}) {
           }
           return events;
         }
+      } catch (err) {
+        console.warn("Proxy iCal no disponible, intentando siguiente:", err.message);
       }
-    } catch (err) {
-      console.warn("Proxy iCal no disponible, intentando siguiente:", err.message);
     }
-  }
+    try {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+      if (cached?.events) return cached.events;
+    } catch {
+      // Sin caché local disponible.
+    }
+    throw new Error("No se pudo consultar el calendario público de Google.");
+  })();
+
+  eventsRequests.set(cacheKey, request);
   try {
-    const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
-    if (cached?.events) return cached.events;
-  } catch {
-    // Sin caché local disponible.
+    return await request;
+  } finally {
+    if (eventsRequests.get(cacheKey) === request) eventsRequests.delete(cacheKey);
   }
-  throw new Error("No se pudo consultar el calendario público de Google.");
 }
 
 /**

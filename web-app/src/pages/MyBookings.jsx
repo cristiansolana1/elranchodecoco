@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { obtenerPagosReserva, obtenerReservas } from "../services/firebase";
+import { obtenerReservasUsuario, obtenerPagosReserva } from "../services/firebase";
 
 const estadoEstilos = {
   CONFIRMADA: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -67,35 +67,33 @@ const MyBookings = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [paymentsByBooking, setPaymentsByBooking] = useState({});
+  const [expandedBookingId, setExpandedBookingId] = useState(null);
+  const [loadingPaymentsId, setLoadingPaymentsId] = useState(null);
 
   useEffect(() => {
     let active = true;
 
     if (!user) {
       setReservas([]);
+      setPaymentsByBooking({});
+      setExpandedBookingId(null);
       setLoading(false);
       return () => { active = false; };
     }
 
     setLoading(true);
     setError("");
+    setPaymentsByBooking({});
+    setExpandedBookingId(null);
 
-    const cargarReservasYPagos = async () => {
+    const cargarReservas = async () => {
       try {
-        const bookings = await obtenerReservas(user.uid);
-        const bookingsWithPayments = await Promise.all(
-          bookings.map(async (booking) => {
-            const payments = await obtenerPagosReserva(booking.id);
-            const paidArs = payments.reduce((total, payment) => total + Number(payment.amountArs || 0), 0);
-            return { ...booking, payments, paidArs };
-          })
-        );
+        const bookings = await obtenerReservasUsuario(user.uid);
 
-        if (active) {
-          setReservas(bookingsWithPayments);
-        }
+        if (active) setReservas(bookings);
       } catch (loadError) {
-        console.error("Error al cargar reservas y pagos del usuario:", loadError);
+        console.error("Error al cargar las reservas del usuario:", loadError);
         if (active) {
           setError("No pudimos cargar tus reservas. Intenta actualizar la página.");
         }
@@ -104,9 +102,30 @@ const MyBookings = () => {
       }
     };
 
-    cargarReservasYPagos();
+    cargarReservas();
     return () => { active = false; };
   }, [user, refreshKey]);
+
+  const alternarPagos = async (bookingId) => {
+    if (expandedBookingId === bookingId) {
+      setExpandedBookingId(null);
+      return;
+    }
+
+    setExpandedBookingId(bookingId);
+    if (Object.prototype.hasOwnProperty.call(paymentsByBooking, bookingId)) return;
+
+    setLoadingPaymentsId(bookingId);
+    try {
+      const payments = await obtenerPagosReserva(bookingId);
+      setPaymentsByBooking((current) => ({ ...current, [bookingId]: payments }));
+    } catch (loadError) {
+      console.error("Error al cargar los pagos de la reserva:", loadError);
+      setError("No pudimos cargar los pagos de esta reserva.");
+    } finally {
+      setLoadingPaymentsId(null);
+    }
+  };
 
   if (authLoading || loading) {
     return (
@@ -154,12 +173,13 @@ const MyBookings = () => {
     const badgeClass = estadoEstilos[statusKey] || estadoEstilos.PENDIENTE;
     const statusLabel = estadoEtiquetas[statusKey] || "Registrada";
     const totalArs = Number(reserva.totalArs || 0);
-    const saldoArs = Math.max(0, totalArs - reserva.paidArs);
+    const paidArs = Number(reserva.paidArs || 0);
+    const saldoArs = Math.max(0, totalArs - paidArs);
     const paymentStatus = totalArs <= 0
       ? "No informado"
-      : reserva.paidArs >= totalArs
+      : paidArs >= totalArs
         ? "Pagado"
-        : reserva.paidArs > 0
+        : paidArs > 0
           ? "Pago parcial"
           : "Pendiente de pago";
 
@@ -200,30 +220,43 @@ const MyBookings = () => {
           {reserva.notes && (
             <p><span className="font-semibold text-gray-700">Detalle:</span> {reserva.notes}</p>
           )}
-          <p><span className="font-semibold text-gray-700">Pagado:</span> {formatearImporte(reserva.paidArs)}</p>
+          <p><span className="font-semibold text-gray-700">Pagado:</span> {formatearImporte(paidArs)}</p>
           <p><span className="font-semibold text-gray-700">Saldo pendiente:</span> {formatearImporte(saldoArs)}</p>
           <p><span className="font-semibold text-gray-700">Estado del pago:</span> {paymentStatus}</p>
         </div>
 
         <div className="space-y-2">
-          <h4 className="text-xs font-bold text-gray-800">Pagos registrados</h4>
-          {reserva.payments.length === 0 ? (
-            <p className="text-xs text-gray-500">Aún no hay pagos registrados.</p>
-          ) : (
-            <ul className="divide-y divide-gray-100">
-              {reserva.payments
-                .slice()
-                .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-                .map((payment) => (
-                  <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
-                    <span className="text-gray-600">
-                      {formatearFecha(payment.date)} · {payment.method}
-                      {payment.note ? ` · ${payment.note}` : ""}
-                    </span>
-                    <span className="font-bold text-gray-800">{formatearImporte(payment.amountArs)}</span>
-                  </li>
-                ))}
-            </ul>
+          <button
+            type="button"
+            onClick={() => alternarPagos(reserva.id)}
+            className="text-xs font-bold text-purple-800 hover:text-purple-950"
+          >
+            {expandedBookingId === reserva.id ? "Ocultar pagos" : "Ver pagos"}
+          </button>
+          {expandedBookingId === reserva.id && (
+            <div>
+              <h4 className="text-xs font-bold text-gray-800">Pagos registrados</h4>
+              {loadingPaymentsId === reserva.id ? (
+                <p role="status" className="text-xs text-gray-500">Cargando pagos...</p>
+              ) : paymentsByBooking[reserva.id]?.length ? (
+                <ul className="divide-y divide-gray-100">
+                  {paymentsByBooking[reserva.id]
+                    .slice()
+                    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+                    .map((payment) => (
+                      <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
+                        <span className="text-gray-600">
+                          {formatearFecha(payment.date)} · {payment.method}
+                          {payment.note ? ` · ${payment.note}` : ""}
+                        </span>
+                        <span className="font-bold text-gray-800">{formatearImporte(payment.amountArs)}</span>
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-500">Aún no hay pagos registrados.</p>
+              )}
+            </div>
           )}
         </div>
       </article>
@@ -268,6 +301,7 @@ const MyBookings = () => {
           ? historial.map(renderReserva)
           : <p className="bg-white p-5 rounded-xl border border-gray-100 text-sm text-gray-500">Todavía no tienes reservas en el historial.</p>}
       </section>
+
     </div>
   );
 };

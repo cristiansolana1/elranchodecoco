@@ -33,10 +33,12 @@ Desde la raíz del proyecto (donde está `firebase.json`), configurar las variab
 npm run build
 firebase login
 firebase use --add
-firebase deploy --only hosting,firestore:rules
+# Configurar FIREBASE_SERVICE_ACCOUNT_KEY como variable de entorno antes de continuar.
+npm run migrate:firestore-optimizations
+firebase deploy --only hosting,firestore:rules,firestore:indexes
 ```
 
-La configuración publica `web-app/dist`, aplica las reglas de `firestore.rules` y redirige las rutas de React Router a `index.html`.
+Antes de publicar esta versión, ejecutar la migración descrita abajo. La configuración publica `web-app/dist`, aplica las reglas de `firestore.rules`, los índices de `firestore.indexes.json` y redirige las rutas de React Router a `index.html`.
 
 ### Características Accesibles
 - ✅ Calendario mensual interactivo
@@ -187,8 +189,19 @@ npm run preview
 7. Registrar los pagos recibidos y actualizar el estado de la reserva; las reservas canceladas o finalizadas permanecen en el historial.
 
 Los usuarios nuevos reciben `role: "client"` al guardar sus datos de perfil. La aplicación y las reglas impiden que se asignen a sí mismos el rol de administrador.
-Al abrir el panel, los perfiles existentes en `users` se normalizan: `admin` conserva ese rol y cualquier otro valor pasa a `client`.
+Los perfiles existentes se normalizan mediante una migración puntual antes del despliegue: `admin` conserva ese rol y cualquier otro valor pasa a `client`. El panel consulta solo perfiles con `role: "client"`.
 El número de contacto se guarda en `propertyConfig/contact` y se usa en los enlaces de WhatsApp de la portada y las consultas de reserva.
+
+### Migrar perfiles y resúmenes de pagos
+La migración normaliza roles, añade `dateKey` a reservas históricas cuando puede inferirse y calcula `paidArs` desde las subcolecciones de pagos. Se ejecuta una vez antes del despliegue de la versión optimizada; lee todos los perfiles, reservas y documentos de pago, por lo que su costo inicial depende del volumen de datos. Ejecutarla en una ventana sin altas ni registro de pagos para evitar que una escritura concurrente deje un resumen desactualizado.
+
+Configurar `FIREBASE_SERVICE_ACCOUNT_KEY` con el JSON de una cuenta de servicio autorizada para leer y actualizar Firestore. Confirmar que esa cuenta corresponde al mismo proyecto seleccionado con `firebase use` y ejecutar desde la raíz:
+
+```bash
+npm run migrate:firestore-optimizations
+```
+
+Después, desplegar reglas, índices y hosting con el comando de despliegue anterior. El script es idempotente y procesa los perfiles y reservas en lotes. No publicar la aplicación nueva hasta que termine correctamente; si falla, corregir el acceso o los datos y volver a ejecutarlo.
 
 ### Cargar y asignar una reserva
 1. Iniciar sesión con una cuenta cuyo perfil en `users/{uid}` tenga `role: "admin"`.
@@ -197,11 +210,11 @@ El número de contacto se guarda en `propertyConfig/contact` y se usa en los enl
 4. La reserva se crea como `CONFIRMADA` y se asigna usando el UID del perfil. El bloqueo público de disponibilidad se guarda en la misma transacción; contiene la fecha, no los datos personales del cliente.
 5. Si la fecha ya está reservada o bloqueada, el panel impide crear la reserva.
 
-Las cuentas de Firebase Authentication deben tener también un documento de perfil en `users/{uid}` para aparecer en el selector. Al cargar el panel, los roles se normalizan en Firestore en lotes: se conserva `admin` y los demás se cambian a `client`.
+Las cuentas de Firebase Authentication deben tener también un documento de perfil en `users/{uid}` para aparecer en el selector. Ejecuta la migración puntual descrita arriba para normalizar los perfiles existentes antes del despliegue.
 
 ### Registrar pagos y conservar el historial
 - Desde **Pagos** en una reserva, administración puede registrar pagos parciales o completos, con fecha, medio y nota opcional.
-- Cada pago se guarda en `bookings/{bookingId}/payments/{paymentId}`. El total pagado se calcula sumando los registros y el saldo se calcula desde el total acordado.
+- Cada pago se guarda en `bookings/{bookingId}/payments/{paymentId}` y actualiza transaccionalmente el resumen `paidArs` de la reserva. Los detalles de pagos se consultan solo al abrirlos.
 - Los pagos se anotan manualmente; esta función no procesa cobros en línea.
 - Al cancelar o finalizar una reserva, el documento y sus pagos permanecen. La reserva cancelada libera únicamente el bloqueo que le pertenece.
 - El cliente consulta próximas reservas e historial en **Mis Reservas**. Las reglas permiten lectura solo al UID asignado o a administración; no permiten que el cliente cree, edite o elimine registros.

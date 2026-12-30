@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import {
-  obtenerReservas,
+  obtenerReservasDelPeriodo,
   bloquearFecha,
   liberarFecha,
   obtenerFechasBloqueadas,
@@ -61,7 +61,7 @@ export function generarDiasDelMes(
   googleEventsList = [],
   {
     isAdmin = false,
-    isAuthenticatedUser = false,
+    showPrices = false,
     availabilityLoadedSuccessfully = false,
     today = new Date(),
     bnaRate = CONFIG_BASE.bnaDollarRate,
@@ -86,6 +86,34 @@ export function generarDiasDelMes(
   const totalDias = new Date(año, mes + 1, 0).getDate();
   const hoyStr = obtenerClaveFecha(today);
   const inicioHoy = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const bloqueosPorFecha = new Set(fechasBloqueadasList.flatMap((fecha) => [fecha.date, fecha.id]).filter(Boolean));
+  const eventosPorFecha = new Map();
+  googleEventsList.forEach((evento) => {
+    (evento.dateKeys || []).forEach((key) => {
+      if (!eventosPorFecha.has(key)) eventosPorFecha.set(key, evento);
+    });
+  });
+  const reservasPorFecha = new Map();
+  const inicioMes = new Date(año, mes, 1);
+  const finMes = new Date(año, mes + 1, 0);
+
+  reservasList.forEach((reserva) => {
+    if (reserva.status === "CANCELADA" || reserva.status === "FINALIZADA") return;
+
+    const inicioReserva = new Date(reserva.startDate);
+    const finReserva = new Date(reserva.endDate);
+    if (isNaN(inicioReserva.getTime()) || isNaN(finReserva.getTime())) return;
+    inicioReserva.setHours(0, 0, 0, 0);
+    finReserva.setHours(0, 0, 0, 0);
+    if (inicioReserva > finReserva || finReserva < inicioMes || inicioReserva > finMes) return;
+
+    const primerDia = new Date(Math.max(inicioReserva.getTime(), inicioMes.getTime()));
+    const ultimoDia = new Date(Math.min(finReserva.getTime(), finMes.getTime()));
+    for (const fecha = primerDia; fecha <= ultimoDia; fecha.setDate(fecha.getDate() + 1)) {
+      const key = obtenerClaveFecha(fecha);
+      if (!reservasPorFecha.has(key)) reservasPorFecha.set(key, reserva);
+    }
+  });
 
   for (let d = 1; d <= totalDias; d++) {
     const fechaObj = new Date(año, mes, d);
@@ -96,14 +124,9 @@ export function generarDiasDelMes(
       continue;
     }
 
-    const esBloqueadoFirestore = fechasBloqueadasList.some(f => f.date === key || f.id === key);
-    const gEventRelacionado = googleEventsList.find(ge => ge.dateKeys && ge.dateKeys.includes(key));
-    const reservaRelacionada = reservasList.find(r => {
-      if (r.status === "CANCELADA" || r.status === "FINALIZADA") return false;
-      const inicio = new Date(r.startDate).setHours(0,0,0,0);
-      const fin = new Date(r.endDate).setHours(23,59,59,999);
-      return timeDia >= inicio && timeDia <= fin;
-    });
+    const esBloqueadoFirestore = bloqueosPorFecha.has(key);
+    const gEventRelacionado = eventosPorFecha.get(key);
+    const reservaRelacionada = reservasPorFecha.get(key);
 
     let estado = "disponible";
     let fuente = null;
@@ -123,7 +146,7 @@ export function generarDiasDelMes(
     }
 
     let presupuestoDia = null;
-    if (isAuthenticatedUser && (estado === "disponible" || estado === "consultar")) {
+    if (showPrices && (estado === "disponible" || estado === "consultar")) {
       presupuestoDia = calcularPresupuesto(fechaObj, {
         bnaRate,
         baseRentUsd,
@@ -153,10 +176,10 @@ export function generarDiasDelMes(
 const Calendar = ({ showHeader = true }) => {
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === "admin";
+  const mostrarPrecios = !isAdmin;
 
   const [mesActual, setMesActual] = useState(new Date());
   const [hoyActual, setHoyActual] = useState(() => new Date());
-  const [diasMes, setDiasMes] = useState(() => generarDiasDelMes(new Date()));
   const [seleccionado, setSeleccionado] = useState(null);
   const [reservas, setReservas] = useState([]);
   const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
@@ -180,6 +203,9 @@ const Calendar = ({ showHeader = true }) => {
   const [availabilityError, setAvailabilityError] = useState("");
   const [focusFechaPendiente, setFocusFechaPendiente] = useState(null);
   const dayButtonRefs = useRef(new Map());
+  const availabilityRequestId = useRef(0);
+  const presupuestoRef = useRef(null);
+  const [desplazarAPresupuesto, setDesplazarAPresupuesto] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -191,6 +217,15 @@ const Calendar = ({ showHeader = true }) => {
         console.error("No se pudo cargar el número de WhatsApp:", error);
       });
 
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || isAdmin) return undefined;
+
+    let active = true;
     obtenerConfigDolar()
       .then((config) => {
         if (active && config && config.promedioCalculado) {
@@ -214,7 +249,7 @@ const Calendar = ({ showHeader = true }) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, user, isAdmin]);
 
   useEffect(() => {
     const ahora = new Date();
@@ -224,18 +259,26 @@ const Calendar = ({ showHeader = true }) => {
   }, [hoyActual]);
 
   const cargarDatos = useCallback(async () => {
+    const requestId = ++availabilityRequestId.current;
     setLoadingAvailability(true);
     setAvailabilityError("");
+    setFechasBloqueadas([]);
+    setReservas([]);
+    setGoogleEvents([]);
+    const startDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth(), 1));
+    const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
+    const googleEventsPromise = Promise.allSettled([obtenerEventosGoogleCalendar()]);
     const results = await Promise.allSettled([
-      obtenerFechasBloqueadas(),
-      user ? obtenerReservas(isAdmin ? null : user.uid) : Promise.resolve([]),
-      obtenerEventosGoogleCalendar()
+      obtenerFechasBloqueadas(startDateKey, endDateKey),
+      user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([])
     ]);
+    if (requestId !== availabilityRequestId.current) return;
+
     const errors = [];
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        const source = ["bloqueos", "reservas", "Google Calendar"][index];
+        const source = ["bloqueos", "reservas"][index];
         console.error(`No se pudo cargar ${source}:`, result.reason);
         errors.push(source);
         return;
@@ -244,34 +287,45 @@ const Calendar = ({ showHeader = true }) => {
       const value = result.value || [];
       if (index === 0) setFechasBloqueadas(value);
       if (index === 1) setReservas(value);
-      if (index === 2) setGoogleEvents(value);
     });
+
+    const [googleResult] = await googleEventsPromise;
+    if (requestId !== availabilityRequestId.current) return;
+    if (googleResult.status === "fulfilled") {
+      setGoogleEvents(googleResult.value || []);
+    } else {
+      console.error("No se pudo cargar Google Calendar:", googleResult.reason);
+      errors.push("Google Calendar");
+    }
 
     if (errors.length > 0) {
       setAvailabilityError("No pudimos verificar toda la disponibilidad. Actualiza para volver a intentarlo.");
     }
     setLoadingAvailability(false);
-  }, [user, isAdmin]);
+  }, [user, isAdmin, mesActual]);
 
   useEffect(() => {
     if (!authLoading) cargarDatos();
+    return () => {
+      availabilityRequestId.current += 1;
+    };
   }, [authLoading, cargarDatos]);
 
-  // Recalcular días del mes al cambiar mes, reservas, bloqueos o eventos de Google
+  const diasMes = useMemo(() => generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents, {
+    isAdmin,
+    showPrices: mostrarPrecios,
+    availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
+    today: hoyActual,
+    bnaRate,
+    ...pricingConfig
+  }), [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, mostrarPrecios, loadingAvailability, availabilityError, hoyActual, bnaRate, pricingConfig]);
+
   useEffect(() => {
-    const nuevosDias = generarDiasDelMes(mesActual, reservas, fechasBloqueadas, googleEvents, {
-      isAdmin,
-      isAuthenticatedUser: !!user && !isAdmin,
-      availabilityLoadedSuccessfully: !loadingAvailability && !availabilityError,
-      today: hoyActual,
-      bnaRate,
-      ...pricingConfig
+    setSeleccionado((current) => {
+      if (!current) return null;
+      return diasMes.find((day) => day?.fecha === current.fecha) || null;
     });
-    setDiasMes(nuevosDias);
-    setSeleccionado((current) =>
-      current ? nuevosDias.find((day) => day?.fecha === current.fecha) || null : null
-    );
-  }, [mesActual, reservas, fechasBloqueadas, googleEvents, isAdmin, user, loadingAvailability, availabilityError, hoyActual, bnaRate, pricingConfig]);
+  }, [diasMes]);
 
   useEffect(() => {
     if (authLoading || loadingAvailability) return;
@@ -284,9 +338,10 @@ const Calendar = ({ showHeader = true }) => {
     const pendingDay = diasMes.find((day) => day?.fecha === pendingDate);
     if (pendingDay) {
       setSeleccionado(pendingDay);
+      if (user && !isAdmin) setDesplazarAPresupuesto(true);
       sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
     }
-  }, [authLoading, loadingAvailability, diasMes, hoyActual]);
+  }, [authLoading, loadingAvailability, diasMes, hoyActual, user, isAdmin]);
 
   useEffect(() => {
     if (!focusFechaPendiente) return;
@@ -307,6 +362,21 @@ const Calendar = ({ showHeader = true }) => {
     }
   }, [seleccionado, bnaRate, pricingConfig]);
 
+  useEffect(() => {
+    if (!desplazarAPresupuesto || !user || isAdmin || !presupuestoActual || !presupuestoRef.current) return;
+
+    const frameId = window.requestAnimationFrame(() => {
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+      presupuestoRef.current?.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start"
+      });
+      setDesplazarAPresupuesto(false);
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [desplazarAPresupuesto, isAdmin, presupuestoActual, seleccionado, user]);
+
   const cambiarMes = (offset) => {
     if (!puedeNavegarAlMes(mesActual, offset)) return;
     const nuevoMes = new Date(mesActual.getFullYear(), mesActual.getMonth() + offset, 1);
@@ -322,6 +392,7 @@ const Calendar = ({ showHeader = true }) => {
     } else {
       sessionStorage.setItem(PENDING_CALENDAR_DATE_KEY, diaItem.fecha);
     }
+    if (user && !isAdmin) setDesplazarAPresupuesto(true);
     setSeleccionado(diaItem);
     setMensajeStatus("");
   };
@@ -499,26 +570,27 @@ const Calendar = ({ showHeader = true }) => {
             </div>
           )}
 
-          {/* Leyenda de colores refinada */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-gray-100 shadow-sm text-xs sm:text-sm font-semibold text-gray-700">
-            <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-emerald-500 shadow-sm inline-block" aria-hidden="true"></span>
-              <span>Disponible</span>
+          {isAdmin && (
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-gray-100 shadow-sm text-xs sm:text-sm font-semibold text-gray-700">
+              <div className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-emerald-500 shadow-sm inline-block" aria-hidden="true"></span>
+                <span>Disponible</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-rose-500 shadow-sm inline-block" aria-hidden="true"></span>
+                <span>Reservado</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-gray-500 shadow-sm inline-block" aria-hidden="true"></span>
+                <span>Bloqueado</span>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-rose-500 shadow-sm inline-block" aria-hidden="true"></span>
-              <span>Reservado</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 shrink-0 rounded-full bg-gray-500 shadow-sm inline-block" aria-hidden="true"></span>
-              <span>Bloqueado</span>
-            </div>
-          </div>
+          )}
 
           {/* Grilla del Calendario */}
           <div role="region" aria-label="Calendario de disponibilidad">
           <p id="calendar-keyboard-help" className="sr-only">
-            Usa las flechas para moverte por los días, Inicio o Fin para ir al inicio o al final de la semana, y Enter para elegir una fecha.
+            Usa las flechas para moverte por los días, Inicio o Fin para ir al inicio o al final de la semana, y Enter para elegir una fecha. Los tonos verdes, amarillos y naranjas muestran fechas disponibles con su precio; el rosa indica fechas reservadas y el gris fechas bloqueadas o sin verificar.
           </p>
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-5">
             <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center font-bold text-xs text-gray-600 mb-3">
@@ -554,7 +626,7 @@ const Calendar = ({ showHeader = true }) => {
                   }[estadoVisible];
 
                   // Mapa de calor térmico relativo y dinámico para el mes
-                  if (user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible") {
+                  if (mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible") {
                     const total = diaItem.presupuesto.totalArs;
                     if (priceRange > 0) {
                       const ratio = (total - minPrice) / priceRange;
@@ -574,6 +646,11 @@ const Calendar = ({ showHeader = true }) => {
                     month: "long",
                     year: "numeric"
                   });
+                  const estadoAccesible = diaItem.estado === "consultar"
+                    ? "consultar disponibilidad"
+                    : diaItem.estado === "desconocido"
+                      ? "disponibilidad sin verificar"
+                      : etiquetasEstado[estadoVisible];
 
                   return (
                     <div key={diaItem.fecha} className="relative group">
@@ -585,22 +662,26 @@ const Calendar = ({ showHeader = true }) => {
                         }}
                         onClick={() => handleSeleccionar(diaItem)}
                         onKeyDown={(event) => handleNavegacionTeclado(event, diaItem)}
-                        aria-label={`${fechaLegible}: ${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? `, precio estimado ${diaItem.presupuesto.totalArsFormatted}` : ""}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
-                        title={`${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? ` - ${diaItem.presupuesto.totalArsFormatted}` : ""}`}
+                        aria-label={`${fechaLegible}: ${estadoAccesible}${diaItem.presupuesto ? `, precio estimado ${diaItem.presupuesto.totalArsFormatted}` : ""}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
+                        title={mostrarPrecios
+                          ? diaItem.presupuesto && estadoVisible === "disponible"
+                            ? `Precio estimado: ${diaItem.presupuesto.totalArsFormatted}`
+                            : diaItem.estado === "desconocido" ? "Disponibilidad sin verificar" : "Fecha no disponible"
+                          : `${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? ` - ${diaItem.presupuesto.totalArsFormatted}` : ""}`}
                         aria-pressed={isSelected}
                         aria-describedby="calendar-keyboard-help"
                         className={`w-full min-w-0 h-14 sm:h-16 border rounded-xl flex flex-col items-center justify-center p-1 relative transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 ${bgClass} ${isSelected ? 'ring-2 ring-purple-700 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-700' : ''}`}
                       >
                         <span className="text-xs sm:text-sm font-bold">{diaItem.dia}</span>
-                        {user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible" ? (
+                        {mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible" ? (
                           <span className="text-[9px] sm:text-[10px] font-black text-purple-950 bg-white/95 px-1.5 py-0.5 rounded-md shadow-2xs mt-0.5">
                             ${Math.round(diaItem.presupuesto.totalArs / 1000)}k
                           </span>
-                        ) : (
+                        ) : !mostrarPrecios ? (
                           <span aria-hidden="true" className="text-[8px] sm:text-[9px] font-semibold text-gray-500 mt-0.5">
                             {etiquetasCortasEstado[estadoVisible]}
                           </span>
-                        )}
+                        ) : null}
                         {diaItem.isToday && (
                           <span aria-hidden="true" className="absolute top-0.5 right-1 text-[7px] font-black uppercase">
                             Hoy
@@ -609,7 +690,7 @@ const Calendar = ({ showHeader = true }) => {
                       </button>
 
                       {/* Tooltip flotante en Desktop (Hover Preview) */}
-                      {user && !isAdmin && diaItem.presupuesto && estadoVisible === "disponible" && (
+                      {mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible" && (
                         <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden sm:group-hover:block z-50 w-44 p-2 bg-gray-900/95 backdrop-blur-xs text-white text-xs rounded-xl shadow-2xl pointer-events-none text-center border border-gray-700">
                           <p className="font-bold text-emerald-300 text-sm">{diaItem.presupuesto.totalArsFormatted}</p>
                           <p className="text-[10px] text-gray-300 capitalize mt-0.5 truncate">{diaItem.presupuesto.categoriaNombre}</p>
@@ -627,7 +708,13 @@ const Calendar = ({ showHeader = true }) => {
 
           {/* Panel de presupuesto y reserva en vivo */}
           {seleccionado && presupuestoActual && (
-            <div className="p-6 bg-white rounded-2xl shadow-lg border border-purple-100 space-y-6 transition-all animate-fade-in">
+            <div
+              ref={presupuestoRef}
+              id="informacion-precios"
+              role="region"
+              aria-label="Información de precios y reserva"
+              className="p-6 bg-white rounded-2xl shadow-lg border border-purple-100 space-y-6 transition-all animate-fade-in scroll-mt-24 scroll-mb-28"
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b pb-4 gap-2">
                 <div>
                   <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md uppercase">

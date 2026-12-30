@@ -15,6 +15,24 @@ describe("generarDiasDelMes", () => {
     expect(days.find((day) => day?.fecha === "2026-06-11").estado).toBe("consultar");
   });
 
+  it("calculates public estimates for customer dates and keeps admin pricing disabled", () => {
+    const customerDays = generarDiasDelMes(month, [], [], [], {
+      today,
+      isAdmin: false,
+      showPrices: true,
+      availabilityLoadedSuccessfully: true
+    });
+    const adminDays = generarDiasDelMes(month, [], [], [], {
+      today,
+      isAdmin: true,
+      showPrices: false,
+      availabilityLoadedSuccessfully: true
+    });
+
+    expect(customerDays.find((day) => day?.fecha === "2026-06-11").presupuesto.totalArs).toBeGreaterThan(0);
+    expect(adminDays.find((day) => day?.fecha === "2026-06-11").presupuesto).toBeNull();
+  });
+
   it("does not show dates as available when availability sources fail", () => {
     const days = generarDiasDelMes(month, [], [], [], {
       today,
@@ -49,6 +67,31 @@ describe("generarDiasDelMes", () => {
     });
 
     expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("reservado");
+  });
+
+  it("indexes multi-day bookings without changing overlap precedence", () => {
+    const days = generarDiasDelMes(month, [
+      {
+        startDate: new Date(2026, 5, 12, 9).getTime(),
+        endDate: new Date(2026, 5, 14, 15).getTime(),
+        status: "CONFIRMADA"
+      },
+      {
+        startDate: new Date(2026, 5, 13, 9).getTime(),
+        endDate: new Date(2026, 5, 13, 15).getTime(),
+        status: "PENDIENTE"
+      }
+    ], [{ date: "2026-06-13" }], [{
+      dateKeys: ["2026-06-14"]
+    }], {
+      today,
+      isAdmin: true,
+      availabilityLoadedSuccessfully: true
+    });
+
+    expect(days.find((day) => day?.fecha === "2026-06-12").estado).toBe("reservado");
+    expect(days.find((day) => day?.fecha === "2026-06-13").estado).toBe("bloqueado");
+    expect(days.find((day) => day?.fecha === "2026-06-14").fuente).toBe("Google Calendar");
   });
 
   it("does not keep finalized bookings blocking availability", () => {

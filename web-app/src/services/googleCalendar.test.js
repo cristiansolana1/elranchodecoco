@@ -1,5 +1,61 @@
-import { describe, expect, it } from "vitest";
-import { extraerGoogleCalendarId, parseICalEvents } from "./googleCalendar";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extraerGoogleCalendarId, obtenerEventosGoogleCalendar, parseICalEvents } from "./googleCalendar";
+
+describe("obtenerEventosGoogleCalendar", () => {
+  beforeEach(() => {
+    const values = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (key) => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value)
+    });
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("shares concurrent requests for the same calendar", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve("BEGIN:VCALENDAR\r\nEND:VCALENDAR")
+    });
+
+    const [firstEvents, secondEvents] = await Promise.all([
+      obtenerEventosGoogleCalendar(),
+      obtenerEventosGoogleCalendar()
+    ]);
+
+    expect(firstEvents).toEqual([]);
+    expect(secondEvents).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the proxy timeout while reading the response body", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetch
+      .mockImplementationOnce((_url, { signal }) => Promise.resolve({
+        ok: true,
+        text: () => new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+        })
+      }))
+      .mockResolvedValueOnce({
+        ok: true,
+        text: () => Promise.resolve("BEGIN:VCALENDAR\r\nEND:VCALENDAR")
+      });
+
+    const eventsPromise = obtenerEventosGoogleCalendar();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(eventsPromise).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("extraerGoogleCalendarId", () => {
   it("extrae el identificador de un enlace incrustado", () => {

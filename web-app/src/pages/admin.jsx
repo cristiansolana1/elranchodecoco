@@ -1,13 +1,14 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../hooks/useAuth";
 import {
   bloquearFecha,
   liberarFecha,
   obtenerFechasBloqueadas,
-  obtenerReservas,
+  obtenerPaginaReservas,
+  obtenerReservasDelPeriodo,
   actualizarReserva,
   crearReserva,
-  normalizarPerfilesYObtenerClientes,
+  obtenerClientes,
   obtenerPagosReserva,
   registrarPagoReserva
 } from "../services/firebase";
@@ -18,6 +19,13 @@ import {
 
 const obtenerFechaLocal = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+const obtenerRangoMes = (date) => ({
+  startDateKey: obtenerFechaLocal(new Date(date.getFullYear(), date.getMonth(), 1)),
+  endDateKey: obtenerFechaLocal(new Date(date.getFullYear(), date.getMonth() + 1, 0))
+});
+
+const RESERVAS_POR_PAGINA = 20;
 
 const formatearImporte = (value) => `$${Number(value || 0).toLocaleString("es-AR")}`;
 
@@ -32,9 +40,18 @@ const Admin = () => {
   const { isAdmin, user } = useAuth();
 
   const [mesActual, setMesActual] = useState(new Date());
+  const mesActualRef = useRef(mesActual);
+  const availabilityRequestId = useRef(0);
   const [diasMes, setDiasMes] = useState([]);
   const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
+  const [reservasDelMes, setReservasDelMes] = useState([]);
   const [todasLasReservas, setTodasLasReservas] = useState([]);
+  const [cursoresPaginas, setCursoresPaginas] = useState([null]);
+  const [paginaActual, setPaginaActual] = useState(1);
+  const [siguienteCursor, setSiguienteCursor] = useState(null);
+  const [hayMasReservas, setHayMasReservas] = useState(false);
+  const [cargandoReservas, setCargandoReservas] = useState(true);
+  const [cargandoDatos, setCargandoDatos] = useState(true);
   const [clientes, setClientes] = useState([]);
   const [clientesLoading, setClientesLoading] = useState(true);
   const [clientesError, setClientesError] = useState("");
@@ -53,6 +70,7 @@ const Admin = () => {
   }));
   const [expandedBookingId, setExpandedBookingId] = useState(null);
   const [pagosPorReserva, setPagosPorReserva] = useState({});
+  const [cargandoPagosReserva, setCargandoPagosReserva] = useState(null);
   const [pagoForm, setPagoForm] = useState(() => ({
     amountArs: "",
     date: obtenerFechaLocal(new Date()),
@@ -60,45 +78,35 @@ const Admin = () => {
     note: ""
   }));
 
-  const cargarDatos = useCallback(async () => {
-    setClientesLoading(true);
-    setClientesError("");
-    // Load each panel section independently so an unrelated failure cannot masquerade as an empty client list.
+  const cargarDisponibilidad = useCallback(async (mes) => {
+    const requestId = ++availabilityRequestId.current;
+    const { startDateKey, endDateKey } = obtenerRangoMes(mes);
     const results = await Promise.allSettled([
-      obtenerFechasBloqueadas(),
-      obtenerReservas(),
-      normalizarPerfilesYObtenerClientes(),
+      obtenerFechasBloqueadas(startDateKey, endDateKey),
+      obtenerReservasDelPeriodo(startDateKey, endDateKey),
       obtenerEventosGoogleCalendar()
     ]);
+    if (requestId !== availabilityRequestId.current) return;
     const erroresCarga = [];
 
     if (results[0].status === "fulfilled") {
-      setFechasBloqueadas(results[0].value || []);
+      setFechasBloqueadas(results[0].value);
     } else {
       console.error("Error al cargar fechas bloqueadas:", results[0].reason);
       erroresCarga.push("fechas bloqueadas");
     }
 
     if (results[1].status === "fulfilled") {
-      setTodasLasReservas(results[1].value || []);
+      setReservasDelMes(results[1].value);
     } else {
-      console.error("Error al cargar reservas:", results[1].reason);
+      console.error("Error al cargar reservas del mes:", results[1].reason);
       erroresCarga.push("reservas");
     }
 
     if (results[2].status === "fulfilled") {
-      setClientes(results[2].value || []);
+      setGoogleEvents(results[2].value || []);
     } else {
-      console.error("Error al normalizar perfiles y cargar clientes:", results[2].reason);
-      setClientes([]);
-      setClientesError(results[2].reason?.message || "No se pudieron consultar los perfiles de clientes.");
-    }
-    setClientesLoading(false);
-
-    if (results[3].status === "fulfilled") {
-      setGoogleEvents(results[3].value || []);
-    } else {
-      console.error("Error al cargar eventos de Google Calendar:", results[3].reason);
+      console.error("Error al cargar eventos de Google Calendar:", results[2].reason);
       erroresCarga.push("Google Calendar");
     }
 
@@ -107,12 +115,59 @@ const Admin = () => {
     }
   }, []);
 
-  useEffect(() => {
-    if (isAdmin) {
-      cargarDatos();
-      const intervalId = window.setInterval(cargarDatos, 5 * 60 * 1000);
-      return () => window.clearInterval(intervalId);
+  const cargarClientes = useCallback(async () => {
+    setClientesLoading(true);
+    setClientesError("");
+    try {
+      setClientes(await obtenerClientes());
+    } catch (error) {
+      console.error("Error al cargar clientes:", error);
+      setClientes([]);
+      setClientesError(error?.message || "No se pudieron consultar los perfiles de clientes.");
+    } finally {
+      setClientesLoading(false);
     }
+  }, []);
+
+  const cargarPaginaReservas = useCallback(async (cursor, pagina) => {
+    setCargandoReservas(true);
+    try {
+      const result = await obtenerPaginaReservas({
+        pageSize: RESERVAS_POR_PAGINA,
+        cursor
+      });
+      setTodasLasReservas(result.bookings);
+      setSiguienteCursor(result.nextCursor);
+      setHayMasReservas(result.hasMore);
+      setPaginaActual(pagina);
+      setCursoresPaginas((current) => {
+        const updated = current.slice(0, pagina - 1);
+        updated[pagina - 1] = cursor;
+        return updated;
+      });
+    } catch (error) {
+      console.error("Error al cargar la página de reservas:", error);
+      setMensaje("No se pudieron cargar las reservas. Reintenta la actualización.");
+    } finally {
+      setCargandoReservas(false);
+    }
+  }, []);
+
+  const cargarDatos = useCallback(async () => {
+    setCargandoDatos(true);
+    try {
+      await Promise.all([
+        cargarDisponibilidad(mesActualRef.current),
+        cargarClientes(),
+        cargarPaginaReservas(null, 1)
+      ]);
+    } finally {
+      setCargandoDatos(false);
+    }
+  }, [cargarClientes, cargarDisponibilidad, cargarPaginaReservas]);
+
+  useEffect(() => {
+    if (isAdmin) cargarDatos();
   }, [isAdmin, cargarDatos]);
 
   // Generar cuadrícula del calendario
@@ -138,7 +193,7 @@ const Admin = () => {
       const esBloqueadoFirestore = fechasBloqueadas.some(f => f.date === key || f.id === key);
       const gEventRelacionado = googleEvents.find(ge => ge.dateKeys && ge.dateKeys.includes(key));
 
-      const reservaRelacionada = todasLasReservas.find(r => {
+      const reservaRelacionada = reservasDelMes.find(r => {
         if (r.status === "CANCELADA" || r.status === "FINALIZADA") return false;
         const inicio = new Date(r.startDate).setHours(0,0,0,0);
         const fin = new Date(r.endDate).setHours(23,59,59,999);
@@ -171,10 +226,13 @@ const Admin = () => {
     }
 
     setDiasMes(dias);
-  }, [mesActual, fechasBloqueadas, todasLasReservas, googleEvents]);
+  }, [mesActual, fechasBloqueadas, reservasDelMes, googleEvents]);
 
   const cambiarMes = (offset) => {
-    setMesActual(new Date(mesActual.getFullYear(), mesActual.getMonth() + offset, 1));
+    const nuevoMes = new Date(mesActual.getFullYear(), mesActual.getMonth() + offset, 1);
+    mesActualRef.current = nuevoMes;
+    setMesActual(nuevoMes);
+    cargarDisponibilidad(nuevoMes);
     setFechaSeleccionada(null);
     setMensaje("");
   };
@@ -185,7 +243,7 @@ const Admin = () => {
     try {
       await bloquearFecha(fechaSeleccionada.fecha, "Bloqueado desde panel Admin");
       setMensaje(`Fecha ${fechaSeleccionada.fecha} bloqueada correctamente.`);
-      await cargarDatos();
+      await cargarDisponibilidad(mesActualRef.current);
     } catch (err) {
       setMensaje("Error al bloquear fecha: " + err.message);
     } finally {
@@ -199,7 +257,7 @@ const Admin = () => {
     try {
       await liberarFecha(fechaSeleccionada.fecha);
       setMensaje(`Fecha ${fechaSeleccionada.fecha} liberada correctamente.`);
-      await cargarDatos();
+      await cargarDisponibilidad(mesActualRef.current);
     } catch (err) {
       setMensaje("Error al liberar fecha: " + err.message);
     } finally {
@@ -212,7 +270,10 @@ const Admin = () => {
     try {
       await actualizarReserva(bookingId, { status: nuevoEstado, updatedAt: Date.now() });
       setMensaje(`Reserva actualizada a estado: ${nuevoEstado}`);
-      await cargarDatos();
+      setTodasLasReservas((current) => current.map((booking) =>
+        booking.id === bookingId ? { ...booking, status: nuevoEstado, updatedAt: Date.now() } : booking
+      ));
+      await cargarDisponibilidad(mesActualRef.current);
       if (nuevoEstado === "CONFIRMADA") {
         const reservaConfirmada = todasLasReservas.find((reserva) => reserva.id === bookingId);
         if (reservaConfirmada) abrirEnlaceSyncGoogleCalendar({ ...reservaConfirmada, status: nuevoEstado });
@@ -250,7 +311,7 @@ const Admin = () => {
       return;
     }
 
-    const fechaOcupada = todasLasReservas.some((booking) => {
+    const fechaOcupada = reservasDelMes.some((booking) => {
       if (booking.status === "CANCELADA") return false;
       return Number(booking.startDate) < endDate.getTime()
         && Number(booking.endDate) > startDate.getTime();
@@ -288,7 +349,10 @@ const Admin = () => {
         numPeople: "",
         notes: ""
       }));
-      await cargarDatos();
+      await Promise.all([
+        cargarPaginaReservas(null, 1),
+        cargarDisponibilidad(mesActualRef.current)
+      ]);
     } catch (err) {
       console.error("Error al crear reserva:", err);
       setMensaje("No se pudo crear la reserva: " + err.message);
@@ -304,20 +368,24 @@ const Admin = () => {
     }
 
     setExpandedBookingId(bookingId);
+    if (Object.prototype.hasOwnProperty.call(pagosPorReserva, bookingId)) return;
+
+    setCargandoPagosReserva(bookingId);
     try {
       const payments = await obtenerPagosReserva(bookingId);
       setPagosPorReserva((current) => ({ ...current, [bookingId]: payments }));
     } catch (err) {
       console.error("Error al cargar pagos de la reserva:", err);
       setMensaje("No se pudieron cargar los pagos de esta reserva.");
+    } finally {
+      setCargandoPagosReserva(null);
     }
   };
 
   const handleRegistrarPago = async (event, booking) => {
     event.preventDefault();
     const amountArs = Number(pagoForm.amountArs);
-    const payments = pagosPorReserva[booking.id] || [];
-    const paidArs = payments.reduce((total, payment) => total + Number(payment.amountArs || 0), 0);
+    const paidArs = Number(booking.paidArs || 0);
     const balanceArs = Math.max(0, Number(booking.totalArs || 0) - paidArs);
 
     if (!Number.isFinite(amountArs) || amountArs <= 0 || amountArs > balanceArs) {
@@ -327,15 +395,31 @@ const Admin = () => {
 
     setLoading(true);
     try {
-      await registrarPagoReserva(booking.id, {
+      const paymentId = await registrarPagoReserva(booking.id, {
         amountArs,
         date: pagoForm.date,
         method: pagoForm.method,
         note: pagoForm.note.trim(),
         createdBy: user.uid
       });
-      const updatedPayments = await obtenerPagosReserva(booking.id);
-      setPagosPorReserva((current) => ({ ...current, [booking.id]: updatedPayments }));
+      const payment = {
+        id: paymentId,
+        amountArs,
+        date: pagoForm.date,
+        method: pagoForm.method,
+        note: pagoForm.note.trim(),
+        createdBy: user.uid,
+        createdAt: Date.now()
+      };
+      setPagosPorReserva((current) => ({
+        ...current,
+        [booking.id]: [...(current[booking.id] || []), payment]
+      }));
+      setTodasLasReservas((current) => current.map((currentBooking) =>
+        currentBooking.id === booking.id
+          ? { ...currentBooking, paidArs: Number(currentBooking.paidArs || 0) + amountArs }
+          : currentBooking
+      ));
       setPagoForm((current) => ({ ...current, amountArs: "", note: "" }));
       setMensaje("Pago registrado correctamente.");
     } catch (err) {
@@ -357,6 +441,16 @@ const Admin = () => {
     window.open(url, "_blank");
   };
 
+  const irPaginaAnterior = () => {
+    if (paginaActual <= 1) return;
+    cargarPaginaReservas(cursoresPaginas[paginaActual - 2], paginaActual - 1);
+  };
+
+  const irPaginaSiguiente = () => {
+    if (!hayMasReservas || !siguienteCursor) return;
+    cargarPaginaReservas(siguienteCursor, paginaActual + 1);
+  };
+
   if (!isAdmin) {
     return (
       <div className="p-8 max-w-md mx-auto text-center">
@@ -374,6 +468,14 @@ const Admin = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Panel de Administración</h1>
           <p className="text-sm text-gray-500">Gestión global de reservas y sincronización con Google Calendar</p>
+          <button
+            type="button"
+            onClick={cargarDatos}
+            disabled={cargandoDatos}
+            className="mt-3 px-3 py-1.5 border border-purple-200 text-purple-800 rounded hover:bg-purple-50 disabled:opacity-50 text-sm font-medium"
+          >
+            {cargandoDatos ? "Actualizando..." : "Actualizar datos"}
+          </button>
         </div>
 
         <div className="flex items-center gap-4 bg-white px-4 py-2 rounded-lg border shadow-sm">
@@ -645,9 +747,11 @@ const Admin = () => {
 
       {/* Lista de Reservas Registradas */}
       <div className="bg-white p-5 rounded-xl shadow border border-gray-200">
-        <h2 className="text-lg font-bold text-gray-800 mb-4">Reservas registradas ({todasLasReservas.length})</h2>
+        <h2 className="text-lg font-bold text-gray-800 mb-4">Reservas registradas</h2>
 
-        {todasLasReservas.length === 0 ? (
+        {cargandoReservas && todasLasReservas.length === 0 ? (
+          <p role="status" className="text-sm text-gray-500">Cargando reservas...</p>
+        ) : todasLasReservas.length === 0 ? (
           <p className="text-sm text-gray-500 italic">Todavía no hay reservas registradas.</p>
         ) : (
           <div className="overflow-x-auto">
@@ -666,7 +770,7 @@ const Admin = () => {
               <tbody className="divide-y">
                 {todasLasReservas.map((res) => {
                   const payments = pagosPorReserva[res.id] || [];
-                  const paidArs = payments.reduce((total, payment) => total + Number(payment.amountArs || 0), 0);
+                  const paidArs = Number(res.paidArs || 0);
                   const balanceArs = Math.max(0, Number(res.totalArs || 0) - paidArs);
                   const status = String(res.status || "PENDIENTE").toUpperCase();
                   const startDate = new Date(res.startDate);
@@ -750,7 +854,9 @@ const Admin = () => {
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                               <div className="space-y-2">
                                 <h3 className="font-bold text-gray-800 text-sm">Historial de pagos</h3>
-                                {payments.length === 0 ? (
+                                {cargandoPagosReserva === res.id ? (
+                                  <p role="status" className="text-xs text-gray-500">Cargando pagos...</p>
+                                ) : payments.length === 0 ? (
                                   <p className="text-xs text-gray-500">No hay pagos cargados.</p>
                                 ) : (
                                   <ul className="divide-y divide-gray-200">
@@ -841,6 +947,26 @@ const Admin = () => {
             </table>
           </div>
         )}
+
+        <div className="mt-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={irPaginaAnterior}
+            disabled={cargandoReservas || paginaActual <= 1}
+            className="px-3 py-1.5 border rounded text-sm disabled:opacity-40"
+          >
+            Anterior
+          </button>
+          <span className="text-xs text-gray-500">Página {paginaActual}</span>
+          <button
+            type="button"
+            onClick={irPaginaSiguiente}
+            disabled={cargandoReservas || !hayMasReservas}
+            className="px-3 py-1.5 border rounded text-sm disabled:opacity-40"
+          >
+            Siguiente
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -10,15 +10,17 @@ import {
 import {
   getFirestore,
   collection,
-  addDoc,
   getDocs,
   getDoc,
   query,
   where,
+  orderBy,
+  startAfter,
+  limit,
   doc,
   setDoc,
   runTransaction,
-  writeBatch
+  increment
 } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -50,6 +52,38 @@ if (isFirebaseConfigured) {
 export const auth = authInstance;
 export const db = dbInstance;
 
+const PROPERTY_CONFIG_CACHE_MS = 60 * 1000;
+const propertyConfigCache = new Map();
+const profileRequests = new Map();
+
+const obtenerDocumentoConfig = async (configId) => {
+  if (!db) return null;
+
+  const cached = propertyConfigCache.get(configId);
+  if (cached?.pending) return cached.pending;
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const entry = { pending: null, expiresAt: 0 };
+  const pending = getDoc(doc(db, "propertyConfig", configId))
+    .then((snapshot) => snapshot.exists() ? snapshot.data() : null)
+    .then((value) => {
+      if (propertyConfigCache.get(configId) === entry) {
+        propertyConfigCache.set(configId, { value, expiresAt: Date.now() + PROPERTY_CONFIG_CACHE_MS });
+      }
+      return value;
+    })
+    .catch((error) => {
+      if (propertyConfigCache.get(configId) === entry) propertyConfigCache.delete(configId);
+      throw error;
+    });
+
+  entry.pending = pending;
+  propertyConfigCache.set(configId, entry);
+  return pending;
+};
+
+const invalidarDocumentoConfig = (configId) => propertyConfigCache.delete(configId);
+
 const obtenerClaveFecha = (timestamp) => {
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -65,6 +99,15 @@ const getMockBookings = () => {
 
 const saveMockBookings = (bookings) => {
   try { localStorage.setItem("rancho_mock_bookings", JSON.stringify(bookings)); } catch {}
+};
+
+const getMockPayments = () => {
+  try {
+    const payments = JSON.parse(localStorage.getItem("rancho_mock_payments") || "{}");
+    return payments && typeof payments === "object" ? payments : {};
+  } catch {
+    return {};
+  }
 };
 
 const getMockBlockedDates = () => {
@@ -139,7 +182,7 @@ export const crearReserva = async (booking) => {
       if (availability.exists()) {
         throw new Error("La fecha ya está ocupada o bloqueada.");
       }
-      transaction.set(bookingRef, { ...booking, dateKey });
+      transaction.set(bookingRef, { ...booking, dateKey, paidArs: Number(booking.paidArs || 0) });
       // Publish only the date lock; keep customer details inside the protected booking.
       transaction.set(availabilityRef, {
         date: dateKey,
@@ -157,7 +200,7 @@ export const crearReserva = async (booking) => {
     throw new Error("La fecha ya está ocupada o bloqueada.");
   }
   const bookings = getMockBookings();
-  const newBooking = { id: "booking-" + Date.now(), ...booking, dateKey };
+  const newBooking = { id: "booking-" + Date.now(), ...booking, dateKey, paidArs: Number(booking.paidArs || 0) };
   bookings.push(newBooking);
   saveMockBookings(bookings);
   blocked.push({
@@ -173,33 +216,11 @@ export const crearReserva = async (booking) => {
 const normalizarRol = (role) =>
   String(role || "").trim().toLowerCase() === "admin" ? "admin" : "client";
 
-export const normalizarPerfilesYObtenerClientes = async () => {
+export const obtenerClientes = async () => {
   if (db) {
-    const snapshot = await getDocs(collection(db, "users"));
-    const profiles = snapshot.docs.map(userDoc => ({
-      id: userDoc.id,
-      ref: userDoc.ref,
-      data: userDoc.data()
-    }));
-    const profilesToNormalize = profiles.filter((profile) =>
-      profile.data.role !== normalizarRol(profile.data.role)
-    );
-
-    // Keep batches below Firestore's 500-write limit when repairing legacy profiles.
-    for (let offset = 0; offset < profilesToNormalize.length; offset += 450) {
-      const batch = writeBatch(db);
-      profilesToNormalize.slice(offset, offset + 450).forEach((profile) => {
-        batch.update(profile.ref, {
-          role: normalizarRol(profile.data.role),
-          updatedAt: Date.now()
-        });
-      });
-      await batch.commit();
-    }
-
-    return profiles
-      .filter(profile => normalizarRol(profile.data.role) === "client")
-      .map(({ id, data }) => ({ ...data, id, role: "client" }))
+    const snapshot = await getDocs(query(collection(db, "users"), where("role", "==", "client")));
+    return snapshot.docs
+      .map(userDoc => ({ ...userDoc.data(), id: userDoc.id, role: "client" }))
       .sort((a, b) => `${a.lastName || ""} ${a.firstName || ""}`.localeCompare(`${b.lastName || ""} ${b.firstName || ""}`));
   }
 
@@ -218,15 +239,89 @@ export const normalizarPerfilesYObtenerClientes = async () => {
   }
 };
 
-export const obtenerReservas = async (userId) => {
+export const obtenerPaginaReservas = async ({ pageSize = 20, cursor = null } = {}) => {
   if (db) {
-    const bookingsRef = collection(db, "bookings");
-    const q = userId ? query(bookingsRef, where("userId", "==", userId)) : bookingsRef;
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const constraints = [];
+    constraints.push(orderBy("dateKey", "desc"));
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+
+    const snapshot = await getDocs(query(collection(db, "bookings"), ...constraints));
+    const pageDocs = snapshot.docs.slice(0, pageSize);
+    return {
+      bookings: pageDocs.map(bookingDoc => ({ id: bookingDoc.id, ...bookingDoc.data() })),
+      hasMore: snapshot.docs.length > pageSize,
+      nextCursor: snapshot.docs.length > pageSize ? pageDocs[pageDocs.length - 1] : null
+    };
   }
+
   const bookings = getMockBookings();
-  return userId ? bookings.filter(b => b.userId === userId) : bookings;
+  const mockPayments = getMockPayments();
+  const filtered = bookings
+    .map((booking) => {
+      const dateKey = booking.dateKey || (booking.startDate ? obtenerClaveFecha(booking.startDate) : booking.date);
+      const payments = mockPayments[booking.id] || [];
+      const paidArs = payments.reduce((total, payment) => {
+        const amount = Number(payment.amountArs || 0);
+        return Number.isFinite(amount) ? total + amount : total;
+      }, 0);
+      return { ...booking, dateKey, paidArs: Number(booking.paidArs ?? paidArs) };
+    })
+    .sort((a, b) => String(b.dateKey || "").localeCompare(String(a.dateKey || "")));
+  const startIndex = cursor || 0;
+  const page = filtered.slice(startIndex, startIndex + pageSize);
+  const nextIndex = startIndex + page.length;
+  return {
+    bookings: page,
+    hasMore: nextIndex < filtered.length,
+    nextCursor: nextIndex < filtered.length ? nextIndex : null
+  };
+};
+
+export const obtenerReservasUsuario = async (userId) => {
+  if (!userId) return [];
+
+  if (db) {
+    const snapshot = await getDocs(query(
+      collection(db, "bookings"),
+      where("userId", "==", userId)
+    ));
+    return snapshot.docs.map(bookingDoc => ({ id: bookingDoc.id, ...bookingDoc.data() }));
+  }
+
+  const mockPayments = getMockPayments();
+  return getMockBookings()
+    .filter(booking => booking.userId === userId)
+    .map((booking) => {
+      const payments = mockPayments[booking.id] || [];
+      const paidArs = payments.reduce((total, payment) => {
+        const amount = Number(payment.amountArs || 0);
+        return Number.isFinite(amount) ? total + amount : total;
+      }, 0);
+      return { ...booking, paidArs: Number(booking.paidArs ?? paidArs) };
+    });
+};
+
+export const obtenerReservasDelPeriodo = async (startDateKey, endDateKey, userId = null) => {
+  if (!startDateKey || !endDateKey || startDateKey > endDateKey) {
+    throw new Error("El rango de fechas para consultar reservas no es válido.");
+  }
+
+  if (db) {
+    const constraints = [
+      where("dateKey", ">=", startDateKey),
+      where("dateKey", "<=", endDateKey)
+    ];
+    if (userId) constraints.push(where("userId", "==", userId));
+    constraints.push(orderBy("dateKey"));
+    const snapshot = await getDocs(query(collection(db, "bookings"), ...constraints));
+    return snapshot.docs.map(bookingDoc => ({ id: bookingDoc.id, ...bookingDoc.data() }));
+  }
+
+  return getMockBookings().filter((booking) => {
+    const dateKey = booking.dateKey || (booking.startDate ? obtenerClaveFecha(booking.startDate) : booking.date);
+    return dateKey >= startDateKey && dateKey <= endDateKey && (!userId || booking.userId === userId);
+  });
 };
 
 export const actualizarReserva = async (bookingId, data) => {
@@ -318,7 +413,24 @@ export const registrarPagoReserva = async (bookingId, payment) => {
   };
 
   if (db) {
-    const paymentRef = await addDoc(collection(db, "bookings", bookingId, "payments"), paymentData);
+    const bookingRef = doc(db, "bookings", bookingId);
+    const paymentRef = doc(collection(db, "bookings", bookingId, "payments"));
+    await runTransaction(db, async (transaction) => {
+      const bookingSnapshot = await transaction.get(bookingRef);
+      if (!bookingSnapshot.exists()) {
+        throw new Error("No se encontró la reserva.");
+      }
+
+      const booking = bookingSnapshot.data();
+      const paidArs = Number(booking.paidArs || 0);
+      const balanceArs = Math.max(0, Number(booking.totalArs || 0) - paidArs);
+      if (paymentData.amountArs > balanceArs) {
+        throw new Error(`El pago supera el saldo disponible de $${balanceArs.toLocaleString("es-AR")}.`);
+      }
+
+      transaction.set(paymentRef, paymentData);
+      transaction.update(bookingRef, { paidArs: paidArs + paymentData.amountArs });
+    });
     return paymentRef.id;
   }
 
@@ -327,6 +439,15 @@ export const registrarPagoReserva = async (bookingId, payment) => {
   const id = `payment-${Date.now()}`;
   payments[bookingId] = [...bookingPayments, { id, ...paymentData }];
   localStorage.setItem("rancho_mock_payments", JSON.stringify(payments));
+  const bookings = getMockBookings();
+  const bookingIndex = bookings.findIndex(booking => booking.id === bookingId);
+  if (bookingIndex !== -1) {
+    bookings[bookingIndex] = {
+      ...bookings[bookingIndex],
+      paidArs: Number(bookings[bookingIndex].paidArs || 0) + paymentData.amountArs
+    };
+    saveMockBookings(bookings);
+  }
   return id;
 };
 
@@ -373,19 +494,30 @@ export const liberarFecha = async (dateId) => {
   saveMockBlockedDates(blocked);
 };
 
-export const obtenerFechasBloqueadas = async () => {
+export const obtenerFechasBloqueadas = async (startDateKey, endDateKey) => {
+  if (!startDateKey || !endDateKey || startDateKey > endDateKey) {
+    throw new Error("El rango de fechas para consultar bloqueos no es válido.");
+  }
+
   if (db) {
-    const snapshot = await getDocs(collection(db, "blockedDates"));
+    const snapshot = await getDocs(query(
+      collection(db, "blockedDates"),
+      where("date", ">=", startDateKey),
+      where("date", "<=", endDateKey),
+      orderBy("date")
+    ));
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
   }
-  return getMockBlockedDates();
+  return getMockBlockedDates().filter((blocked) => {
+    const dateKey = blocked.date || blocked.id;
+    return dateKey >= startDateKey && dateKey <= endDateKey;
+  });
 };
 
 export const obtenerNumeroWhatsApp = async () => {
   if (db) {
-    const snapshot = await getDoc(doc(db, "propertyConfig", "contact"));
-    if (!snapshot.exists()) return null;
-    const number = snapshot.data().whatsappNumber;
+    const config = await obtenerDocumentoConfig("contact");
+    const number = config?.whatsappNumber;
     return typeof number === "string" && /^\d{8,15}$/.test(number) ? number : null;
   }
   return localStorage.getItem("rancho_mock_whatsapp");
@@ -397,6 +529,7 @@ export const guardarNumeroWhatsApp = async (whatsappNumber) => {
       whatsappNumber,
       updatedAt: new Date().getTime()
     }, { merge: true });
+    invalidarDocumentoConfig("contact");
     return;
   }
   localStorage.setItem("rancho_mock_whatsapp", whatsappNumber);
@@ -404,9 +537,8 @@ export const guardarNumeroWhatsApp = async (whatsappNumber) => {
 
 export const obtenerLinkCalendario = async () => {
   if (db) {
-    const snapshot = await getDoc(doc(db, "propertyConfig", "contact"));
-    if (!snapshot.exists()) return null;
-    const calendarUrl = snapshot.data().calendarUrl;
+    const config = await obtenerDocumentoConfig("contact");
+    const calendarUrl = config?.calendarUrl;
     return typeof calendarUrl === "string" && calendarUrl.trim() ? calendarUrl.trim() : null;
   }
   return localStorage.getItem("rancho_mock_calendar_url");
@@ -418,6 +550,7 @@ export const guardarLinkCalendario = async (calendarUrl) => {
       calendarUrl,
       updatedAt: new Date().getTime()
     }, { merge: true });
+    invalidarDocumentoConfig("contact");
     return;
   }
   localStorage.setItem("rancho_mock_calendar_url", calendarUrl);
@@ -425,9 +558,7 @@ export const guardarLinkCalendario = async (calendarUrl) => {
 
 export const obtenerConfigDolar = async () => {
   if (db) {
-    const snapshot = await getDoc(doc(db, "propertyConfig", "dollar"));
-    if (!snapshot.exists()) return null;
-    return snapshot.data();
+    return obtenerDocumentoConfig("dollar");
   }
   try {
     const data = localStorage.getItem("rancho_mock_dollar_config");
@@ -441,6 +572,7 @@ export const guardarConfigDolar = async (dollarConfig) => {
       ...dollarConfig,
       updatedAt: new Date().getTime()
     }, { merge: true });
+    invalidarDocumentoConfig("dollar");
     return;
   }
   localStorage.setItem("rancho_mock_dollar_config", JSON.stringify({
@@ -451,9 +583,7 @@ export const guardarConfigDolar = async (dollarConfig) => {
 
 export const obtenerConfiguracionNegocio = async () => {
   if (db) {
-    const snapshot = await getDoc(doc(db, "propertyConfig", "pricing"));
-    if (!snapshot.exists()) return null;
-    return snapshot.data();
+    return obtenerDocumentoConfig("pricing");
   }
   try {
     const data = localStorage.getItem("rancho_mock_pricing_config");
@@ -467,6 +597,7 @@ export const guardarConfiguracionNegocio = async (pricingConfig) => {
       ...pricingConfig,
       updatedAt: new Date().getTime()
     }, { merge: true });
+    invalidarDocumentoConfig("pricing");
     return;
   }
   localStorage.setItem("rancho_mock_pricing_config", JSON.stringify({
@@ -501,8 +632,13 @@ export const guardarPerfilUsuario = async (userId, profileData) => {
 
 export const obtenerPerfilUsuario = async (userId) => {
   if (db) {
-    const docSnap = await getDoc(doc(db, "users", userId));
-    return docSnap.exists() ? docSnap.data() : null;
+    if (profileRequests.has(userId)) return profileRequests.get(userId);
+
+    const request = getDoc(doc(db, "users", userId))
+      .then(docSnap => docSnap.exists() ? docSnap.data() : null)
+      .finally(() => profileRequests.delete(userId));
+    profileRequests.set(userId, request);
+    return request;
   }
   try {
     const profiles = JSON.parse(localStorage.getItem("rancho_mock_profiles") || "{}");
@@ -516,11 +652,9 @@ export const registrarConsultaWhatsApp = async (dateKey) => {
   if (db) {
     try {
       const ref = doc(db, "inquiries", dateKey);
-      const snap = await getDoc(ref);
-      const currentCount = snap.exists() ? (snap.data().count || 0) : 0;
       await setDoc(ref, {
         date: dateKey,
-        count: currentCount + 1
+        count: increment(1)
       }, { merge: true });
     } catch (err) {
       console.error("Error registrando consulta de WhatsApp:", err);
