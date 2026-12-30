@@ -190,6 +190,23 @@ export const crearReserva = async (booking) => {
       if (availability.exists()) {
         throw new Error("La fecha ya está ocupada o bloqueada.");
       }
+
+      const bookingsOnDate = await transaction.get(query(
+        collection(db, "bookings"),
+        where("dateKey", "==", dateKey)
+      ));
+      const hasOverlappingBooking = bookingsOnDate.docs.some((bookingDoc) => {
+        const existing = bookingDoc.data();
+        if (["CANCELADA", "FINALIZADA"].includes(String(existing.status || "").toUpperCase())) {
+          return false;
+        }
+        return Number(existing.startDate) < Number(booking.endDate)
+          && Number(existing.endDate) > Number(booking.startDate);
+      });
+      if (hasOverlappingBooking) {
+        throw new Error("La fecha ya está ocupada o bloqueada.");
+      }
+
       transaction.set(bookingRef, { ...booking, dateKey, paidArs: Number(booking.paidArs || 0) });
       // Publish only the date lock; keep customer details inside the protected booking.
       transaction.set(availabilityRef, {
@@ -208,6 +225,18 @@ export const crearReserva = async (booking) => {
     throw new Error("La fecha ya está ocupada o bloqueada.");
   }
   const bookings = getMockBookings();
+  const hasOverlappingBooking = bookings.some((existing) => {
+    const existingDateKey = existing.dateKey || (existing.startDate ? obtenerClaveFecha(existing.startDate) : existing.date);
+    if (existingDateKey !== dateKey
+      || ["CANCELADA", "FINALIZADA"].includes(String(existing.status || "").toUpperCase())) {
+      return false;
+    }
+    return Number(existing.startDate) < Number(booking.endDate)
+      && Number(existing.endDate) > Number(booking.startDate);
+  });
+  if (hasOverlappingBooking) {
+    throw new Error("La fecha ya está ocupada o bloqueada.");
+  }
   const newBooking = { id: "booking-" + Date.now(), ...booking, dateKey, paidArs: Number(booking.paidArs || 0) };
   bookings.push(newBooking);
   saveMockBookings(bookings);

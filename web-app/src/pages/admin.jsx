@@ -3,8 +3,6 @@ import { useAuth } from "../hooks/useAuth";
 import {
   obtenerUrlGoogleCalendar,
   obtenerPaginaReservas,
-  obtenerFechasBloqueadas,
-  obtenerReservasDelPeriodo,
   actualizarReserva,
   crearReserva,
   buscarClientes,
@@ -21,11 +19,6 @@ import {
 
 const obtenerFechaLocal = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-const obtenerRangoMes = (date) => ({
-  startDateKey: obtenerFechaLocal(new Date(date.getFullYear(), date.getMonth(), 1)),
-  endDateKey: obtenerFechaLocal(new Date(date.getFullYear(), date.getMonth() + 1, 0))
-});
 
 const RESERVAS_POR_PAGINA = 20;
 
@@ -280,22 +273,6 @@ const Admin = () => {
 
     setLoading(true);
     try {
-      const { startDateKey, endDateKey } = obtenerRangoMes(startDate);
-      const [reservasPeriodo, bloqueosPeriodo] = await Promise.all([
-        obtenerReservasDelPeriodo(startDateKey, endDateKey),
-        obtenerFechasBloqueadas(startDateKey, endDateKey)
-      ]);
-      const fechaOcupada = reservasPeriodo.some((booking) => {
-        if (["CANCELADA", "FINALIZADA"].includes(String(booking.status).toUpperCase())) return false;
-        return Number(booking.startDate) < endDate.getTime()
-          && Number(booking.endDate) > startDate.getTime();
-      });
-      const fechaBloqueada = bloqueosPeriodo.some((item) => item.date === nuevaReserva.date || item.id === nuevaReserva.date);
-      if (fechaOcupada || fechaBloqueada) {
-        setMensaje("La fecha seleccionada ya está ocupada o bloqueada.");
-        return;
-      }
-
       await crearReserva({
         userId: cliente.id,
         clientName: `${cliente.firstName || ""} ${cliente.lastName || ""}`.trim(),
@@ -326,7 +303,9 @@ const Admin = () => {
       await cargarPaginaReservas(null, 1, filtrosAplicados);
     } catch (err) {
       console.error("Error al crear reserva:", err);
-      setMensaje("No se pudo crear la reserva: " + err.message);
+      setMensaje(err.message === "La fecha ya está ocupada o bloqueada."
+        ? "La fecha seleccionada ya está ocupada o bloqueada."
+        : "No se pudo crear la reserva: " + err.message);
     } finally {
       setLoading(false);
     }

@@ -3,11 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const firestoreMocks = vi.hoisted(() => ({
   db: null,
   collection: vi.fn((...args) => ({ args })),
+  doc: vi.fn((...args) => ({ type: "doc", args, id: args.length === 1 ? "booking-new" : args[2] })),
   getDocs: vi.fn(),
   limit: vi.fn((count) => ({ type: "limit", count })),
   orderBy: vi.fn((field, direction) => ({ type: "orderBy", field, direction })),
   query: vi.fn((reference, ...constraints) => ({ reference, constraints })),
+  runTransaction: vi.fn(async (_database, callback) => callback({
+    get: firestoreMocks.transactionGet,
+    set: firestoreMocks.transactionSet
+  })),
   startAfter: vi.fn((cursor) => ({ type: "startAfter", cursor })),
+  transactionGet: vi.fn(),
+  transactionSet: vi.fn(),
   where: vi.fn((field, operator, value) => ({ type: "where", field, operator, value }))
 }));
 
@@ -18,15 +25,18 @@ vi.mock("firebase/firestore", async (importOriginal) => {
     collection: firestoreMocks.collection,
     getDocs: firestoreMocks.getDocs,
     getFirestore: () => firestoreMocks.db,
+    doc: firestoreMocks.doc,
     limit: firestoreMocks.limit,
     orderBy: firestoreMocks.orderBy,
     query: firestoreMocks.query,
+    runTransaction: firestoreMocks.runTransaction,
     startAfter: firestoreMocks.startAfter,
     where: firestoreMocks.where
   };
 });
 
 import {
+  crearReserva,
   obtenerPagosReserva,
   obtenerReservasUsuario,
   obtenerUrlGoogleCalendar,
@@ -124,6 +134,42 @@ describe("registrarDevolucionSena", () => {
 
     const bookings = await obtenerReservasUsuario("client-1");
     expect(bookings[0].paidArs).toBe(40);
+  });
+});
+
+describe("crearReserva en modo local", () => {
+  let values;
+
+  beforeEach(() => {
+    values = new Map([
+      ["rancho_mock_bookings", JSON.stringify([{
+        id: "booking-existing",
+        dateKey: "2026-12-30",
+        startDate: new Date("2026-12-30T09:00:00").getTime(),
+        endDate: new Date("2026-12-30T15:00:00").getTime(),
+        status: "PENDIENTE"
+      }])],
+      ["rancho_mock_blocked", "[]"]
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key) => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value)
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("rechaza solapamientos activos aunque no exista un bloqueo del día", async () => {
+    await expect(crearReserva({
+      dateKey: "2026-12-30",
+      startDate: new Date("2026-12-30T12:00:00").getTime(),
+      endDate: new Date("2026-12-30T18:00:00").getTime(),
+      status: "CONFIRMADA"
+    })).rejects.toThrow("La fecha ya está ocupada o bloqueada.");
+
+    expect(JSON.parse(values.get("rancho_mock_bookings"))).toHaveLength(1);
   });
 });
 
@@ -240,5 +286,82 @@ describe("paginación filtrada de reservas", () => {
   afterEach(() => {
     firestoreMocks.db = null;
     firestoreMocks.getDocs.mockReset();
+  });
+});
+
+describe("crearReserva en Firestore", () => {
+  let crearReservaFirestore;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    firestoreMocks.db = {};
+    firestoreMocks.doc.mockClear();
+    firestoreMocks.query.mockClear();
+    firestoreMocks.runTransaction.mockClear();
+    firestoreMocks.transactionGet.mockReset();
+    firestoreMocks.transactionSet.mockReset();
+    ({ crearReserva: crearReservaFirestore } = await import("./firebase"));
+  });
+
+  afterEach(() => {
+    firestoreMocks.db = null;
+  });
+
+  const booking = {
+    dateKey: "2026-12-30",
+    startDate: new Date("2026-12-30T09:00:00").getTime(),
+    endDate: new Date("2026-12-30T15:00:00").getTime(),
+    status: "CONFIRMADA"
+  };
+
+  it("rechaza una reserva que se superpone con otra reserva activa del día", async () => {
+    firestoreMocks.transactionGet
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({
+        docs: [{
+          data: () => ({
+            startDate: booking.startDate + 60 * 60 * 1000,
+            endDate: booking.endDate + 60 * 60 * 1000,
+            status: "PENDIENTE"
+          })
+        }]
+      });
+
+    await expect(crearReservaFirestore(booking)).rejects.toThrow("La fecha ya está ocupada o bloqueada.");
+
+    expect(firestoreMocks.transactionSet).not.toHaveBeenCalled();
+    expect(firestoreMocks.transactionGet.mock.calls[1][0].constraints).toContainEqual({
+      type: "where",
+      field: "dateKey",
+      operator: "==",
+      value: booking.dateKey
+    });
+  });
+
+  it("rechaza un bloqueo del día sin consultar las reservas", async () => {
+    firestoreMocks.transactionGet.mockResolvedValueOnce({ exists: () => true });
+
+    await expect(crearReservaFirestore(booking)).rejects.toThrow("La fecha ya está ocupada o bloqueada.");
+
+    expect(firestoreMocks.transactionGet).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.transactionSet).not.toHaveBeenCalled();
+  });
+
+  it("ignora reservas canceladas y escribe reserva y bloqueo en una sola transacción", async () => {
+    firestoreMocks.transactionGet
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({
+        docs: ["CANCELADA", "FINALIZADA"].map((status) => ({
+          data: () => ({
+            startDate: booking.startDate,
+            endDate: booking.endDate,
+            status
+          })
+        }))
+      });
+
+    await expect(crearReservaFirestore(booking)).resolves.toBe("booking-new");
+
+    expect(firestoreMocks.transactionSet).toHaveBeenCalledTimes(2);
   });
 });
