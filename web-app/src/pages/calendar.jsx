@@ -762,8 +762,62 @@ const Calendar = ({
           </div>
           </div>
 
+          {/* Panel de fecha bloqueada */}
+          {seleccionado && seleccionado.estado === "bloqueado" && (
+            <div
+              ref={presupuestoRef}
+              id="informacion-precios"
+              role="region"
+              aria-label="Información de fecha bloqueada"
+              className="p-6 bg-white rounded-2xl shadow-lg border border-purple-100 space-y-6 transition-all animate-fade-in scroll-mt-24 scroll-mb-28"
+            >
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b pb-4 gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md uppercase">
+                      Fecha Bloqueada
+                    </span>
+                    <h3 className="text-xl font-black text-gray-900 mt-2">
+                      {seleccionado.fechaObj.toLocaleDateString("es-AR", {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric"
+                      })}
+                    </h3>
+                    <p className="mt-2 text-sm font-bold text-gray-600">
+                      ⚠️ Esta fecha se encuentra bloqueada por la administración y no muestra datos de alquiler ni tarifas.
+                    </p>
+                  </div>
+                </div>
+
+                {isAdmin ? (
+                  <div className="flex items-center gap-4 pt-2">
+                    <button
+                      type="button"
+                      disabled={loadingAction || loadingAvailability}
+                      onClick={handleToggleBloqueoAdmin}
+                      className="px-5 py-2.5 rounded-xl text-white font-bold text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
+                    >
+                      Liberar Fecha en Web
+                    </button>
+                    {mensajeStatus && (
+                      <div role="status" aria-live="polite" className="p-3.5 bg-purple-50 border border-purple-200 text-purple-900 text-sm font-medium rounded-xl">
+                        {mensajeStatus}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-4 bg-gray-50 border rounded-xl text-center text-sm text-gray-700">
+                    Esta fecha no está disponible para solicitudes de alquiler.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Panel de presupuesto y reserva en vivo */}
-          {seleccionado && presupuestoActual && (
+          {seleccionado && seleccionado.estado !== "bloqueado" && presupuestoActual && (
             <div
               ref={presupuestoRef}
               id="informacion-precios"
@@ -1037,7 +1091,7 @@ const Calendar = ({
       </>
 
       {/* Barra Flotante Fija (Sticky Bottom Bar) para Móviles al Seleccionar Fecha */}
-      {seleccionado && presupuestoActual && (
+      {seleccionado && seleccionado.estado !== "bloqueado" && presupuestoActual && (
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-purple-200 p-3 px-4 shadow-2xl sm:hidden flex items-center justify-between gap-3">
           <div>
             <span className="text-[10px] text-gray-500 block uppercase font-bold">Fecha Seleccionada</span>
