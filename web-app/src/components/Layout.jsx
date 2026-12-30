@@ -1,12 +1,31 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { obtenerNumeroWhatsApp } from "../services/firebase";
+import { CONFIG_BASE } from "../services/pricingEngine";
 
 const Layout = () => {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
+
+  useEffect(() => {
+    let active = true;
+    obtenerNumeroWhatsApp().then((num) => {
+      if (active && num) setWhatsappNumber(num);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const formatPhoneDisplay = (num) => {
+    const clean = String(num || "").replace(/\D/g, "");
+    if (clean.length >= 10) {
+      return `+${clean.slice(0, 2)} ${clean.slice(2, 4)} ${clean.slice(4, 7)}-${clean.slice(7)}`;
+    }
+    return num;
+  };
 
   const handleLogout = async () => {
     try {
@@ -227,10 +246,77 @@ const Layout = () => {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-gray-100 py-8 text-center text-xs text-gray-500 space-y-2">
-        <p className="font-bold text-gray-800">El Rancho de Coco • Salón de Eventos y Predio con Pileta</p>
-        <p>Libertador General San Martín (Ledesma), Jujuy, Argentina</p>
-        <p className="text-purple-700 font-semibold pt-1">Instagram: @elranchodecoco.led</p>
+      <footer className="bg-white border-t border-gray-100 text-gray-600 text-xs mt-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 text-center items-center">
+            {/* Column 1: Brand */}
+            <div className="space-y-2 flex flex-col items-center">
+              <div className="flex items-center justify-center gap-2">
+                <span className="w-8 h-8 bg-purple-100 rounded-xl flex items-center justify-center text-lg">
+                  🌴
+                </span>
+                <span className="text-base font-black tracking-tight text-purple-950">
+                  El Rancho de Coco
+                </span>
+              </div>
+              <p className="text-gray-500 font-medium max-w-xs">
+                Salón de Eventos y Predio con Pileta para momentos inolvidables.
+              </p>
+            </div>
+
+            {/* Column 2: Location & Google Maps */}
+            <div className="space-y-2 flex flex-col items-center">
+              <h3 className="font-bold text-gray-900 uppercase tracking-wider text-[11px] text-purple-900">
+                Ubicación
+              </h3>
+              <p className="text-gray-600 max-w-xs">
+                Libertador General San Martín (Ledesma), Jujuy, Argentina
+              </p>
+              <div>
+                <a
+                  href="https://maps.google.com/?q=El+Rancho+de+Coco+Libertador+General+San+Martin+Jujuy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-purple-700 hover:text-purple-900 font-bold transition-colors bg-purple-50 hover:bg-purple-100 px-3.5 py-1.5 rounded-xl mt-1 shadow-2xs"
+                >
+                  📍 Ver en Google Maps
+                </a>
+              </div>
+            </div>
+
+            {/* Column 3: Contact & Social */}
+            <div className="space-y-2 flex flex-col items-center">
+              <h3 className="font-bold text-gray-900 uppercase tracking-wider text-[11px] text-purple-900">
+                Contacto y Redes
+              </h3>
+              <p>
+                <a
+                  href={`https://wa.me/${whatsappNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800 font-bold transition-colors bg-emerald-50 hover:bg-emerald-100 px-3.5 py-1.5 rounded-xl mt-0.5 shadow-2xs"
+                >
+                  💬 Chat de WhatsApp: {formatPhoneDisplay(whatsappNumber)}
+                </a>
+              </p>
+              <p className="mt-1">
+                <a
+                  href="https://instagram.com/elranchodecoco.led"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-purple-700 hover:text-purple-900 font-bold transition-colors bg-purple-50 hover:bg-purple-100 px-3.5 py-1.5 rounded-xl shadow-2xs"
+                >
+                  📷 Instagram: @elranchodecoco.led
+                </a>
+              </p>
+            </div>
+          </div>
+
+          {/* Bottom Bar */}
+          <div className="border-t border-gray-100 mt-8 pt-6 text-center text-gray-400 text-[11px]">
+            <p>© {new Date().getFullYear()} El Rancho de Coco. Todos los derechos reservados.</p>
+          </div>
+        </div>
       </footer>
     </div>
   );
