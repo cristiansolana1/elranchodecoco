@@ -590,44 +590,52 @@ const Calendar = ({
           return null;
         })()}
 
-      {/* Navegación de Meses + Ir a Hoy */}
-        <div className="flex flex-wrap items-center justify-between bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
+      {/* Navegación de Meses + Ir a Hoy (Optimizado Mobile & Desktop) */}
+      <div className="flex flex-col sm:flex-row items-center sm:justify-between bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
+
+        {/* Fila 1 en Mobile / Izquierda en Desktop: Mes actual y Botón Hoy */}
+        <div className="flex items-center justify-between sm:justify-start gap-3 w-full sm:w-auto">
+          <h2 className="text-base font-black text-gray-800 capitalize" aria-live="polite">
+            {mesActual.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
+          </h2>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => cambiarMes(-1)}
-              aria-label="Mes anterior"
-              title={mesAnteriorDeshabilitado ? "No se pueden consultar meses anteriores" : "Ver mes anterior"}
-              disabled={mesAnteriorDeshabilitado}
-              className="min-h-11 px-2 sm:px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={handleIrAHoy}
+              className="min-h-11 text-xs bg-purple-50 text-purple-700 font-bold px-3 rounded-lg hover:bg-purple-100 transition-colors"
             >
-              &larr; <span>Anterior</span>
+              Hoy
             </button>
-            <div className="flex items-center gap-2 sm:gap-3">
-              <h2 className="text-base font-black text-gray-800 capitalize" aria-live="polite">
-                {mesActual.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
-              </h2>
-              <button
-                type="button"
-                onClick={handleIrAHoy}
-                className="min-h-11 text-xs bg-purple-50 text-purple-700 font-bold px-3 rounded-lg hover:bg-purple-100 transition-colors"
-              >
-                Hoy
-              </button>
-              {loadingAvailability && (
-                <span className="text-[11px] text-purple-600 font-semibold animate-pulse hidden sm:inline-block">
-                  Sincronizando...
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => cambiarMes(1)}
-              aria-label="Mes siguiente"
-              className="min-h-11 px-2 sm:px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors"
-            >
-              <span>Siguiente</span> &rarr;
-            </button>
+            {loadingAvailability && (
+              <span className="text-[11px] text-purple-600 font-semibold animate-pulse hidden sm:inline-block">
+                Sincronizando...
+              </span>
+            )}
           </div>
+        </div>
+
+        {/* Fila 2 en Mobile (Grid de 2 columnas) / Derecha en Desktop (Flex row) */}
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => cambiarMes(-1)}
+            aria-label="Mes anterior"
+            title={mesAnteriorDeshabilitado ? "No se pueden consultar meses anteriores" : "Ver mes anterior"}
+            disabled={mesAnteriorDeshabilitado}
+            className="min-h-11 px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40 flex items-center justify-center gap-1"
+          >
+            &larr; <span>Anterior</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => cambiarMes(1)}
+            aria-label="Mes siguiente"
+            className="min-h-11 px-3 border border-gray-200 rounded-xl hover:bg-gray-50 font-bold text-xs text-gray-700 transition-colors flex items-center justify-center gap-1"
+          >
+            <span>Siguiente</span> &rarr;
+          </button>
+        </div>
+      </div>
 
           {availabilityError && (
             <div role="alert" className="p-3.5 px-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
