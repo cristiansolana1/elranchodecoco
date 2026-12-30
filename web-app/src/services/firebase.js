@@ -263,7 +263,8 @@ export const obtenerPaginaReservas = async ({ pageSize = 20, cursor = null } = {
       const payments = mockPayments[booking.id] || [];
       const paidArs = payments.reduce((total, payment) => {
         const amount = Number(payment.amountArs || 0);
-        return Number.isFinite(amount) ? total + amount : total;
+        const signedAmount = payment.type === "DEVOLUCION_SENA" ? -amount : amount;
+        return Number.isFinite(signedAmount) ? total + signedAmount : total;
       }, 0);
       return { ...booking, dateKey, paidArs: Number(booking.paidArs ?? paidArs) };
     })
@@ -296,7 +297,8 @@ export const obtenerReservasUsuario = async (userId) => {
       const payments = mockPayments[booking.id] || [];
       const paidArs = payments.reduce((total, payment) => {
         const amount = Number(payment.amountArs || 0);
-        return Number.isFinite(amount) ? total + amount : total;
+        const signedAmount = payment.type === "DEVOLUCION_SENA" ? -amount : amount;
+        return Number.isFinite(signedAmount) ? total + signedAmount : total;
       }, 0);
       return { ...booking, paidArs: Number(booking.paidArs ?? paidArs) };
     });
@@ -408,6 +410,7 @@ export const registrarPagoReserva = async (bookingId, payment) => {
 
   const paymentData = {
     ...payment,
+    type: "PAGO",
     amountArs: Number(payment.amountArs),
     createdAt: Date.now()
   };
@@ -448,6 +451,87 @@ export const registrarPagoReserva = async (bookingId, payment) => {
     };
     saveMockBookings(bookings);
   }
+  return id;
+};
+
+export const registrarDevolucionSena = async (bookingId, refund) => {
+  const amountArs = Number(refund.amountArs);
+  if (!Number.isFinite(amountArs) || amountArs <= 0) {
+    throw new Error("El importe de la devolución debe ser mayor a cero.");
+  }
+  if (typeof refund.sourcePaymentId !== "string" || !refund.sourcePaymentId) {
+    throw new Error("Selecciona el pago de seña que se va a devolver.");
+  }
+
+  const refundData = {
+    ...refund,
+    type: "DEVOLUCION_SENA",
+    amountArs,
+    createdAt: Date.now()
+  };
+
+  if (db) {
+    const bookingRef = doc(db, "bookings", bookingId);
+    const paymentsRef = collection(db, "bookings", bookingId, "payments");
+    const refundRef = doc(paymentsRef);
+    await runTransaction(db, async (transaction) => {
+      const bookingSnapshot = await transaction.get(bookingRef);
+      if (!bookingSnapshot.exists()) {
+        throw new Error("No se encontró la reserva.");
+      }
+
+      const originalPaymentRef = doc(paymentsRef, refundData.sourcePaymentId);
+      const originalPaymentSnapshot = await transaction.get(originalPaymentRef);
+      if (!originalPaymentSnapshot.exists() || originalPaymentSnapshot.data().type === "DEVOLUCION_SENA") {
+        throw new Error("No se encontró el pago original de la seña.");
+      }
+
+      const originalPayment = originalPaymentSnapshot.data();
+      const refundedArs = Number(originalPayment.refundedArs || 0);
+      const refundableArs = Math.max(0, Number(originalPayment.amountArs || 0) - refundedArs);
+      const paidArs = Number(bookingSnapshot.data().paidArs || 0);
+
+      if (amountArs > refundableArs || amountArs > paidArs) {
+        throw new Error(`La devolución no puede superar el importe disponible de ${Math.min(refundableArs, paidArs).toLocaleString("es-AR")} ARS.`);
+      }
+
+      transaction.set(refundRef, refundData);
+      transaction.update(originalPaymentRef, { refundedArs: refundedArs + amountArs });
+      transaction.update(bookingRef, { paidArs: paidArs - amountArs });
+    });
+    return refundRef.id;
+  }
+
+  const payments = getMockPayments();
+  const bookingPayments = payments[bookingId] || [];
+  const originalPayment = bookingPayments.find((payment) => payment.id === refundData.sourcePaymentId);
+  if (!originalPayment || originalPayment.type === "DEVOLUCION_SENA") {
+    throw new Error("No se encontró el pago original de la seña.");
+  }
+
+  const refundedArs = Number(originalPayment.refundedArs || 0);
+  const refundableArs = Math.max(0, Number(originalPayment.amountArs || 0) - refundedArs);
+  const bookings = getMockBookings();
+  const bookingIndex = bookings.findIndex((booking) => booking.id === bookingId);
+  if (bookingIndex === -1) {
+    throw new Error("No se encontró la reserva.");
+  }
+  const paidArs = Number(bookings[bookingIndex].paidArs || 0);
+
+  if (amountArs > refundableArs || amountArs > paidArs) {
+    throw new Error(`La devolución no puede superar el importe disponible de ${Math.min(refundableArs, paidArs).toLocaleString("es-AR")} ARS.`);
+  }
+
+  const id = `refund-${Date.now()}`;
+  payments[bookingId] = [
+    ...bookingPayments.map((payment) => payment.id === refundData.sourcePaymentId
+      ? { ...payment, refundedArs: refundedArs + amountArs }
+      : payment),
+    { id, ...refundData }
+  ];
+  localStorage.setItem("rancho_mock_payments", JSON.stringify(payments));
+  bookings[bookingIndex] = { ...bookings[bookingIndex], paidArs: paidArs - amountArs };
+  saveMockBookings(bookings);
   return id;
 };
 

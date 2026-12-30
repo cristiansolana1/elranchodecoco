@@ -10,7 +10,8 @@ import {
   crearReserva,
   obtenerClientes,
   obtenerPagosReserva,
-  registrarPagoReserva
+  registrarPagoReserva,
+  registrarDevolucionSena
 } from "../services/firebase";
 import {
   obtenerEventosGoogleCalendar,
@@ -28,6 +29,14 @@ const obtenerRangoMes = (date) => ({
 const RESERVAS_POR_PAGINA = 20;
 
 const formatearImporte = (value) => `$${Number(value || 0).toLocaleString("es-AR")}`;
+
+const obtenerDevolucionesPendientes = (payment, payments) => {
+  const devolucionesRegistradas = payments
+    .filter((item) => item.type === "DEVOLUCION_SENA" && item.sourcePaymentId === payment.id)
+    .reduce((total, item) => total + Number(item.amountArs || 0), 0);
+  const devoluciones = Math.max(Number(payment.refundedArs || 0), devolucionesRegistradas);
+  return Math.max(0, Number(payment.amountArs || 0) - devoluciones);
+};
 
 const estadoEtiquetas = {
   CONFIRMADA: "Confirmada",
@@ -72,9 +81,11 @@ const Admin = () => {
   const [pagosPorReserva, setPagosPorReserva] = useState({});
   const [cargandoPagosReserva, setCargandoPagosReserva] = useState(null);
   const [pagoForm, setPagoForm] = useState(() => ({
+    type: "PAGO",
     amountArs: "",
     date: obtenerFechaLocal(new Date()),
     method: "Transferencia",
+    sourcePaymentId: "",
     note: ""
   }));
 
@@ -387,26 +398,46 @@ const Admin = () => {
     const amountArs = Number(pagoForm.amountArs);
     const paidArs = Number(booking.paidArs || 0);
     const balanceArs = Math.max(0, Number(booking.totalArs || 0) - paidArs);
+    const isRefund = pagoForm.type === "DEVOLUCION_SENA";
+    const sourcePayment = (pagosPorReserva[booking.id] || []).find(
+      (payment) => payment.id === pagoForm.sourcePaymentId && payment.type !== "DEVOLUCION_SENA"
+    );
+    const refundableArs = sourcePayment
+      ? obtenerDevolucionesPendientes(sourcePayment, pagosPorReserva[booking.id] || [])
+      : 0;
+    const availableArs = isRefund ? Math.min(refundableArs, paidArs) : balanceArs;
 
-    if (!Number.isFinite(amountArs) || amountArs <= 0 || amountArs > balanceArs) {
-      setMensaje(`El pago debe ser mayor a cero y no superar el saldo de ${formatearImporte(balanceArs)}.`);
+    if (isRefund && !sourcePayment) {
+      setMensaje("Selecciona el pago de seña que se va a devolver.");
+      return;
+    }
+    if (!Number.isFinite(amountArs) || amountArs <= 0 || amountArs > availableArs) {
+      setMensaje(isRefund
+        ? `La devolución debe ser mayor a cero y no superar el importe disponible de ${formatearImporte(availableArs)}.`
+        : `El pago debe ser mayor a cero y no superar el saldo de ${formatearImporte(balanceArs)}.`);
       return;
     }
 
     setLoading(true);
     try {
-      const paymentId = await registrarPagoReserva(booking.id, {
+      const movement = {
         amountArs,
         date: pagoForm.date,
         method: pagoForm.method,
         note: pagoForm.note.trim(),
-        createdBy: user.uid
-      });
+        createdBy: user.uid,
+        ...(isRefund ? { sourcePaymentId: pagoForm.sourcePaymentId } : {})
+      };
+      const paymentId = isRefund
+        ? await registrarDevolucionSena(booking.id, movement)
+        : await registrarPagoReserva(booking.id, movement);
       const payment = {
         id: paymentId,
+        type: isRefund ? "DEVOLUCION_SENA" : "PAGO",
         amountArs,
         date: pagoForm.date,
         method: pagoForm.method,
+        ...(isRefund ? { sourcePaymentId: pagoForm.sourcePaymentId } : {}),
         note: pagoForm.note.trim(),
         createdBy: user.uid,
         createdAt: Date.now()
@@ -417,11 +448,14 @@ const Admin = () => {
       }));
       setTodasLasReservas((current) => current.map((currentBooking) =>
         currentBooking.id === booking.id
-          ? { ...currentBooking, paidArs: Number(currentBooking.paidArs || 0) + amountArs }
+          ? {
+            ...currentBooking,
+            paidArs: Number(currentBooking.paidArs || 0) + (isRefund ? -amountArs : amountArs)
+          }
           : currentBooking
       ));
       setPagoForm((current) => ({ ...current, amountArs: "", note: "" }));
-      setMensaje("Pago registrado correctamente.");
+      setMensaje(isRefund ? "Devolución de seña registrada correctamente." : "Pago registrado correctamente.");
     } catch (err) {
       console.error("Error al registrar pago:", err);
       setMensaje("No se pudo registrar el pago: " + err.message);
@@ -771,6 +805,13 @@ const Admin = () => {
                 {todasLasReservas.map((res) => {
                   const payments = pagosPorReserva[res.id] || [];
                   const paidArs = Number(res.paidArs || 0);
+                  const paymentsForRefund = payments
+                    .filter((payment) => payment.type !== "DEVOLUCION_SENA")
+                    .map((payment) => ({
+                      ...payment,
+                      refundableArs: Math.min(obtenerDevolucionesPendientes(payment, payments), paidArs)
+                    }))
+                    .filter((payment) => payment.refundableArs > 0);
                   const balanceArs = Math.max(0, Number(res.totalArs || 0) - paidArs);
                   const status = String(res.status || "PENDIENTE").toUpperCase();
                   const startDate = new Date(res.startDate);
@@ -853,7 +894,7 @@ const Admin = () => {
                           <td colSpan="7" className="p-4">
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                               <div className="space-y-2">
-                                <h3 className="font-bold text-gray-800 text-sm">Historial de pagos</h3>
+                                <h3 className="font-bold text-gray-800 text-sm">Historial de pagos y devoluciones</h3>
                                 {cargandoPagosReserva === res.id ? (
                                   <p role="status" className="text-xs text-gray-500">Cargando pagos...</p>
                                 ) : payments.length === 0 ? (
@@ -866,38 +907,91 @@ const Admin = () => {
                                       .map((payment) => (
                                       <li key={payment.id} className="py-2 flex justify-between gap-3 text-xs">
                                         <span>
-                                          {payment.date} · {payment.method}
+                                          {payment.date} · {payment.type === "DEVOLUCION_SENA" ? "Devolución de seña" : payment.method}
+                                          {payment.type === "DEVOLUCION_SENA" && payment.method ? ` · ${payment.method}` : ""}
                                           {payment.note ? ` · ${payment.note}` : ""}
                                         </span>
-                                        <span className="font-bold">{formatearImporte(payment.amountArs)}</span>
+                                        <span className={`font-bold ${payment.type === "DEVOLUCION_SENA" ? "text-rose-700" : ""}`}>
+                                          {payment.type === "DEVOLUCION_SENA" ? "− " : "+ "}
+                                          {formatearImporte(payment.amountArs)}
+                                        </span>
                                       </li>
                                     ))}
                                   </ul>
                                 )}
                                 <p className="text-xs font-semibold text-gray-700">
-                                  Total pagado: {formatearImporte(paidArs)} · Saldo: {formatearImporte(balanceArs)}
+                                  Total pagado neto: {formatearImporte(paidArs)} · Saldo: {formatearImporte(balanceArs)}
                                 </p>
                               </div>
 
                               <form onSubmit={(event) => handleRegistrarPago(event, res)} className="space-y-3">
-                                <h3 className="font-bold text-gray-800 text-sm">Informar un pago</h3>
+                                <h3 className="font-bold text-gray-800 text-sm">
+                                  {pagoForm.type === "DEVOLUCION_SENA" ? "Registrar devolución de seña" : "Informar un pago"}
+                                </h3>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <label className="text-xs font-semibold text-gray-700 space-y-1">
+                                    <span>Movimiento</span>
+                                    <select
+                                      value={pagoForm.type}
+                                      onChange={(event) => setPagoForm((current) => ({
+                                        ...current,
+                                        type: event.target.value,
+                                        sourcePaymentId: "",
+                                        amountArs: ""
+                                      }))}
+                                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                    >
+                                      <option value="PAGO">Pago recibido</option>
+                                      <option value="DEVOLUCION_SENA">Devolución de seña</option>
+                                    </select>
+                                  </label>
+                                  {pagoForm.type === "DEVOLUCION_SENA" && (
+                                    <label className="text-xs font-semibold text-gray-700 space-y-1">
+                                      <span>Pago de seña a devolver</span>
+                                      <select
+                                        required
+                                        value={pagoForm.sourcePaymentId}
+                                        onChange={(event) => setPagoForm((current) => ({
+                                          ...current,
+                                          sourcePaymentId: event.target.value,
+                                          amountArs: ""
+                                        }))}
+                                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                                      >
+                                        <option value="">Seleccionar pago</option>
+                                        {paymentsForRefund.map((payment) => (
+                                            <option key={payment.id} value={payment.id}>
+                                              {payment.date} · {payment.method} · Disponible {formatearImporte(payment.refundableArs)}
+                                            </option>
+                                          ))}
+                                      </select>
+                                      {paymentsForRefund.length === 0 && (
+                                        <span className="block text-[11px] text-gray-500">
+                                          No hay pagos disponibles para devolver.
+                                        </span>
+                                      )}
+                                    </label>
+                                  )}
                                   <label className="text-xs font-semibold text-gray-700 space-y-1">
                                     <span>Importe (ARS)</span>
                                     <input
                                       type="number"
                                       min="1"
-                                      max={balanceArs}
+                                      max={pagoForm.type === "DEVOLUCION_SENA"
+                                        ? paymentsForRefund.find((payment) => payment.id === pagoForm.sourcePaymentId)?.refundableArs || 0
+                                        : balanceArs}
                                       step="1"
                                       required
-                                      disabled={loading || balanceArs <= 0}
+                                      disabled={loading || (pagoForm.type === "DEVOLUCION_SENA"
+                                        ? !pagoForm.sourcePaymentId || paidArs <= 0
+                                        : balanceArs <= 0)}
                                       value={pagoForm.amountArs}
                                       onChange={(event) => setPagoForm((current) => ({ ...current, amountArs: event.target.value }))}
                                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
                                     />
                                   </label>
                                   <label className="text-xs font-semibold text-gray-700 space-y-1">
-                                    <span>Fecha de pago</span>
+                                    <span>{pagoForm.type === "DEVOLUCION_SENA" ? "Fecha de devolución" : "Fecha de pago"}</span>
                                     <input
                                       type="date"
                                       required
@@ -907,7 +1001,7 @@ const Admin = () => {
                                     />
                                   </label>
                                   <label className="text-xs font-semibold text-gray-700 space-y-1">
-                                    <span>Medio</span>
+                                    <span>{pagoForm.type === "DEVOLUCION_SENA" ? "Medio de devolución" : "Medio"}</span>
                                     <select
                                       value={pagoForm.method}
                                       onChange={(event) => setPagoForm((current) => ({ ...current, method: event.target.value }))}
@@ -930,10 +1024,12 @@ const Admin = () => {
                                 </div>
                                 <button
                                   type="submit"
-                                  disabled={loading || balanceArs <= 0}
+                                  disabled={loading || (pagoForm.type === "DEVOLUCION_SENA"
+                                    ? !pagoForm.sourcePaymentId || paidArs <= 0
+                                    : balanceArs <= 0)}
                                   className="px-3 py-2 bg-purple-700 text-white rounded-lg text-xs font-bold hover:bg-purple-800 disabled:opacity-50"
                                 >
-                                  Registrar pago
+                                  {pagoForm.type === "DEVOLUCION_SENA" ? "Registrar devolución" : "Registrar pago"}
                                 </button>
                               </form>
                             </div>

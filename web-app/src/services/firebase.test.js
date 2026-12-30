@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("firebase/firestore", async (importOriginal) => {
+  const firestore = await importOriginal();
+  return { ...firestore, getFirestore: () => null };
+});
+
+import {
+  obtenerPagosReserva,
+  obtenerReservasUsuario,
+  registrarDevolucionSena,
+  registrarPagoReserva
+} from "./firebase";
+
+describe("registrarDevolucionSena", () => {
+  beforeEach(() => {
+    const values = new Map([
+      ["rancho_mock_bookings", JSON.stringify([
+        { id: "booking-1", userId: "client-1", totalArs: 200, paidArs: 0 }
+      ])],
+      ["rancho_mock_payments", "{}"]
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key) => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value)
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("registra la devolución vinculada al pago original y reduce el neto cobrado", async () => {
+    const sourcePaymentId = await registrarPagoReserva("booking-1", {
+      amountArs: 100,
+      date: "2026-12-29",
+      method: "Transferencia",
+      createdBy: "admin-1"
+    });
+
+    await registrarDevolucionSena("booking-1", {
+      amountArs: 40,
+      date: "2026-12-30",
+      method: "Transferencia",
+      sourcePaymentId,
+      createdBy: "admin-1"
+    });
+
+    const payments = await obtenerPagosReserva("booking-1");
+    const bookings = await obtenerReservasUsuario("client-1");
+    const refund = payments.find((payment) => payment.type === "DEVOLUCION_SENA");
+    const sourcePayment = payments.find((payment) => payment.id === sourcePaymentId);
+
+    expect(refund).toMatchObject({ amountArs: 40, sourcePaymentId });
+    expect(sourcePayment.refundedArs).toBe(40);
+    expect(bookings[0].paidArs).toBe(60);
+  });
+
+  it("rechaza devoluciones acumuladas superiores al pago de origen", async () => {
+    const sourcePaymentId = await registrarPagoReserva("booking-1", {
+      amountArs: 100,
+      date: "2026-12-29",
+      method: "Transferencia",
+      createdBy: "admin-1"
+    });
+    const refund = (amountArs) => registrarDevolucionSena("booking-1", {
+      amountArs,
+      date: "2026-12-30",
+      method: "Transferencia",
+      sourcePaymentId,
+      createdBy: "admin-1"
+    });
+
+    await refund(60);
+    await expect(refund(41)).rejects.toThrow("importe disponible de 40 ARS");
+
+    const bookings = await obtenerReservasUsuario("client-1");
+    expect(bookings[0].paidArs).toBe(40);
+  });
+});

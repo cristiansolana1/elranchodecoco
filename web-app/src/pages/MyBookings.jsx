@@ -220,7 +220,7 @@ const MyBookings = () => {
           {reserva.notes && (
             <p><span className="font-semibold text-gray-700">Detalle:</span> {reserva.notes}</p>
           )}
-          <p><span className="font-semibold text-gray-700">Pagado:</span> {formatearImporte(paidArs)}</p>
+          <p><span className="font-semibold text-gray-700">Pagado neto:</span> {formatearImporte(paidArs)}</p>
           <p><span className="font-semibold text-gray-700">Saldo pendiente:</span> {formatearImporte(saldoArs)}</p>
           <p><span className="font-semibold text-gray-700">Estado del pago:</span> {paymentStatus}</p>
         </div>
@@ -235,7 +235,7 @@ const MyBookings = () => {
           </button>
           {expandedBookingId === reserva.id && (
             <div>
-              <h4 className="text-xs font-bold text-gray-800">Pagos registrados</h4>
+              <h4 className="text-xs font-bold text-gray-800">Pagos y devoluciones registrados</h4>
               {loadingPaymentsId === reserva.id ? (
                 <p role="status" className="text-xs text-gray-500">Cargando pagos...</p>
               ) : paymentsByBooking[reserva.id]?.length ? (
@@ -246,15 +246,19 @@ const MyBookings = () => {
                     .map((payment) => (
                       <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
                         <span className="text-gray-600">
-                          {formatearFecha(payment.date)} · {payment.method}
+                          {formatearFecha(payment.date)} · {payment.type === "DEVOLUCION_SENA" ? "Devolución de seña" : payment.method}
+                          {payment.type === "DEVOLUCION_SENA" && payment.method ? ` · ${payment.method}` : ""}
                           {payment.note ? ` · ${payment.note}` : ""}
                         </span>
-                        <span className="font-bold text-gray-800">{formatearImporte(payment.amountArs)}</span>
+                        <span className={`font-bold ${payment.type === "DEVOLUCION_SENA" ? "text-rose-700" : "text-gray-800"}`}>
+                          {payment.type === "DEVOLUCION_SENA" ? "− " : "+ "}
+                          {formatearImporte(payment.amountArs)}
+                        </span>
                       </li>
                     ))}
                 </ul>
               ) : (
-                <p className="text-xs text-gray-500">Aún no hay pagos registrados.</p>
+                <p className="text-xs text-gray-500">Aún no hay pagos ni devoluciones registrados.</p>
               )}
             </div>
           )}

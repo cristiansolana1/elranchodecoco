@@ -76,14 +76,34 @@ service cloud.firestore {
         allow create: if isAdmin()
           && request.resource.data.amountArs is number
           && request.resource.data.amountArs > 0
+          && (
+            !("refundedArs" in request.resource.data)
+            || request.resource.data.refundedArs == 0
+          )
           && request.resource.data.date is string
           && request.resource.data.method is string
           && (
             !("note" in request.resource.data)
             || (request.resource.data.note is string && request.resource.data.note.size() <= 200)
           )
+          && (
+            !("type" in request.resource.data)
+            || request.resource.data.type == "PAGO"
+            || request.resource.data.type == "DEVOLUCION_SENA"
+          )
+          && (
+            !("type" in request.resource.data)
+            || request.resource.data.type != "DEVOLUCION_SENA"
+            || request.resource.data.sourcePaymentId is string
+          )
           && request.resource.data.createdBy == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if isAdmin()
+          && (!("type" in resource.data) || resource.data.type != "DEVOLUCION_SENA")
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["refundedArs"])
+          && request.resource.data.refundedArs is number
+          && request.resource.data.refundedArs >= 0
+          && request.resource.data.refundedArs <= resource.data.amountArs;
+        allow delete: if false;
       }
     }
 

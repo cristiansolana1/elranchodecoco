@@ -338,7 +338,7 @@ const Calendar = ({ showHeader = true }) => {
     const pendingDay = diasMes.find((day) => day?.fecha === pendingDate);
     if (pendingDay) {
       setSeleccionado(pendingDay);
-      if (user && !isAdmin) setDesplazarAPresupuesto(true);
+      if (!isAdmin) setDesplazarAPresupuesto(true);
       sessionStorage.removeItem(PENDING_CALENDAR_DATE_KEY);
     }
   }, [authLoading, loadingAvailability, diasMes, hoyActual, user, isAdmin]);
@@ -363,7 +363,7 @@ const Calendar = ({ showHeader = true }) => {
   }, [seleccionado, bnaRate, pricingConfig]);
 
   useEffect(() => {
-    if (!desplazarAPresupuesto || !user || isAdmin || !presupuestoActual || !presupuestoRef.current) return;
+    if (!desplazarAPresupuesto || isAdmin || !presupuestoActual || !presupuestoRef.current) return;
 
     const frameId = window.requestAnimationFrame(() => {
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -375,7 +375,7 @@ const Calendar = ({ showHeader = true }) => {
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [desplazarAPresupuesto, isAdmin, presupuestoActual, seleccionado, user]);
+  }, [desplazarAPresupuesto, isAdmin, presupuestoActual, seleccionado]);
 
   const cambiarMes = (offset) => {
     if (!puedeNavegarAlMes(mesActual, offset)) return;
@@ -392,7 +392,7 @@ const Calendar = ({ showHeader = true }) => {
     } else {
       sessionStorage.setItem(PENDING_CALENDAR_DATE_KEY, diaItem.fecha);
     }
-    if (user && !isAdmin) setDesplazarAPresupuesto(true);
+    if (!isAdmin) setDesplazarAPresupuesto(true);
     setSeleccionado(diaItem);
     setMensajeStatus("");
   };
