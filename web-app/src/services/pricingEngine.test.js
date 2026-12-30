@@ -9,7 +9,8 @@ describe("calcularPresupuesto - Matriz de Precios Oficial", () => {
     expect(p.categoriaNombre).toBe("Súper Pico Fiestas");
     expect(p.totalArs).toBe(685000);
     expect(p.depositArs).toBe(100000);
-    expect(p.permiteHoraExtra).toBe(false);
+    expect(p.permiteHoraExtra).toBe(true);
+    expect(p.extraHourArs).toBeGreaterThan(0);
   });
 
   it("calcula Súper Pico Vísperas (24/12)", () => {
@@ -17,7 +18,8 @@ describe("calcularPresupuesto - Matriz de Precios Oficial", () => {
     expect(p.categoriaNombre).toBe("Súper Pico Vísperas");
     expect(p.totalArs).toBe(605000);
     expect(p.depositArs).toBe(100000);
-    expect(p.permiteHoraExtra).toBe(false);
+    expect(p.permiteHoraExtra).toBe(true);
+    expect(p.extraHourArs).toBeGreaterThan(0);
   });
 
   it("calcula Pico Verano (Fin de Semana - Sábado 16/01/2027)", () => {

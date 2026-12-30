@@ -339,9 +339,24 @@ export const buscarClientes = async (value) => {
   return clients;
 };
 
-export const obtenerPaginaReservas = async ({ pageSize = 20, cursor = null } = {}) => {
+export const obtenerPaginaReservas = async ({
+  pageSize = 20,
+  cursor = null,
+  startDateKey = null,
+  endDateKey = null,
+  status = null,
+  userId = null
+} = {}) => {
+  if (startDateKey && endDateKey && startDateKey > endDateKey) {
+    throw new Error("El rango de fechas para consultar reservas no es válido.");
+  }
+
   if (db) {
     const constraints = [];
+    if (userId) constraints.push(where("userId", "==", userId));
+    if (status) constraints.push(where("status", "==", status));
+    if (startDateKey) constraints.push(where("dateKey", ">=", startDateKey));
+    if (endDateKey) constraints.push(where("dateKey", "<=", endDateKey));
     constraints.push(orderBy("dateKey", "desc"));
     if (cursor) constraints.push(startAfter(cursor));
     constraints.push(limit(pageSize + 1));
@@ -368,6 +383,12 @@ export const obtenerPaginaReservas = async ({ pageSize = 20, cursor = null } = {
       }, 0);
       return { ...booking, dateKey, paidArs: Number(booking.paidArs ?? paidArs) };
     })
+    .filter((booking) =>
+      (!startDateKey || booking.dateKey >= startDateKey)
+      && (!endDateKey || booking.dateKey <= endDateKey)
+      && (!status || String(booking.status || "PENDIENTE").toUpperCase() === status)
+      && (!userId || booking.userId === userId)
+    )
     .sort((a, b) => String(b.dateKey || "").localeCompare(String(a.dateKey || "")));
   const startIndex = cursor || 0;
   const page = filtered.slice(startIndex, startIndex + pageSize);

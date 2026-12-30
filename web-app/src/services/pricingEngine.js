@@ -86,14 +86,12 @@ export function calcularPresupuesto(fechaInput, options = {}) {
     seasonFactor = 2.0; // +100%
     categoriaNombre = "Súper Pico Fiestas";
     esFiestaEspecial = true;
-    permiteHoraExtra = false;
     depositArs = depositFiestasArs;
   } else if (mmdd === "12-24" || mmdd === "12-31") {
     // Súper Pico Vísperas
     seasonFactor = 1.75; // +75%
     categoriaNombre = "Súper Pico Vísperas";
     esFiestaEspecial = true;
-    permiteHoraExtra = false;
     depositArs = depositFiestasArs;
   } else if (mes === 12 || mes === 1 || mes === 2) {
     // Verano

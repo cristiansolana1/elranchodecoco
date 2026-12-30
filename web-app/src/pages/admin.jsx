@@ -63,6 +63,22 @@ const Admin = () => {
   const [hayMasReservas, setHayMasReservas] = useState(false);
   const [cargandoReservas, setCargandoReservas] = useState(true);
   const [cargandoDatos, setCargandoDatos] = useState(true);
+  const [filtrosFormulario, setFiltrosFormulario] = useState({
+    startDateKey: "",
+    endDateKey: "",
+    status: ""
+  });
+  const [filtrosAplicados, setFiltrosAplicados] = useState({
+    startDateKey: "",
+    endDateKey: "",
+    status: "",
+    userId: ""
+  });
+  const [busquedaFiltroCliente, setBusquedaFiltroCliente] = useState("");
+  const [clienteFiltroSeleccionado, setClienteFiltroSeleccionado] = useState(null);
+  const [clientesFiltroEncontrados, setClientesFiltroEncontrados] = useState([]);
+  const [buscandoFiltroCliente, setBuscandoFiltroCliente] = useState(false);
+  const [errorBusquedaFiltroCliente, setErrorBusquedaFiltroCliente] = useState("");
   const [busquedaCliente, setBusquedaCliente] = useState("");
   const [clientesEncontrados, setClientesEncontrados] = useState([]);
   const [clienteSeleccionado, setClienteSeleccionado] = useState(null);
@@ -113,12 +129,13 @@ const Admin = () => {
     };
   }, [isAdmin]);
 
-  const cargarPaginaReservas = useCallback(async (cursor, pagina) => {
+  const cargarPaginaReservas = useCallback(async (cursor, pagina, filtros) => {
     setCargandoReservas(true);
     try {
       const result = await obtenerPaginaReservas({
         pageSize: RESERVAS_POR_PAGINA,
-        cursor
+        cursor,
+        ...filtros
       });
       setTodasLasReservas(result.bookings);
       setSiguienteCursor(result.nextCursor);
@@ -140,11 +157,11 @@ const Admin = () => {
   const cargarDatos = useCallback(async () => {
     setCargandoDatos(true);
     try {
-      await cargarPaginaReservas(null, 1);
+      await cargarPaginaReservas(null, 1, filtrosAplicados);
     } finally {
       setCargandoDatos(false);
     }
-  }, [cargarPaginaReservas]);
+  }, [cargarPaginaReservas, filtrosAplicados]);
 
   const actualizarPanel = async () => {
     setCalendarRefreshKey((current) => current + 1);
@@ -154,6 +171,39 @@ const Admin = () => {
   useEffect(() => {
     if (isAdmin) cargarDatos();
   }, [isAdmin, cargarDatos]);
+
+  useEffect(() => {
+    const termino = busquedaFiltroCliente.trim();
+    if (clienteFiltroSeleccionado || termino.length < 3) {
+      setClientesFiltroEncontrados([]);
+      setBuscandoFiltroCliente(false);
+      setErrorBusquedaFiltroCliente("");
+      return undefined;
+    }
+
+    let active = true;
+    const timeoutId = window.setTimeout(async () => {
+      setBuscandoFiltroCliente(true);
+      setErrorBusquedaFiltroCliente("");
+      try {
+        const results = await buscarClientes(termino);
+        if (active) setClientesFiltroEncontrados(results);
+      } catch (error) {
+        console.error("Error al buscar clientes para filtrar reservas:", error);
+        if (active) {
+          setClientesFiltroEncontrados([]);
+          setErrorBusquedaFiltroCliente("No se pudieron buscar clientes. Intenta nuevamente.");
+        }
+      } finally {
+        if (active) setBuscandoFiltroCliente(false);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [busquedaFiltroCliente, clienteFiltroSeleccionado]);
 
   useEffect(() => {
     const termino = busquedaCliente.trim();
@@ -221,12 +271,14 @@ const Admin = () => {
     }
     const startMinutes = startDate.getHours() * 60 + startDate.getMinutes();
     const endMinutes = endDate.getHours() * 60 + endDate.getMinutes();
+    const duracionMinutos = endMinutes - startMinutes;
     if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())
       || startDate.getTime() <= Date.now()
       || startMinutes < 9 * 60
       || endMinutes > 21 * 60
-      || endDate.getTime() - startDate.getTime() !== 6 * 60 * 60 * 1000) {
-      setMensaje("La reserva debe ser futura y durar 6 horas dentro del horario de 09:00 a 21:00.");
+      || duracionMinutos < 6 * 60
+      || duracionMinutos % 60 !== 0) {
+      setMensaje("La reserva debe durar al menos 6 horas (se permiten horas extras enteras) dentro del horario de 09:00 a 21:00.");
       return;
     }
 
@@ -276,7 +328,7 @@ const Admin = () => {
         notes: ""
       }));
       setCalendarRefreshKey((current) => current + 1);
-      await cargarPaginaReservas(null, 1);
+      await cargarPaginaReservas(null, 1, filtrosAplicados);
     } catch (err) {
       console.error("Error al crear reserva:", err);
       setMensaje("No se pudo crear la reserva: " + err.message);
@@ -392,12 +444,50 @@ const Admin = () => {
 
   const irPaginaAnterior = () => {
     if (paginaActual <= 1) return;
-    cargarPaginaReservas(cursoresPaginas[paginaActual - 2], paginaActual - 1);
+    cargarPaginaReservas(cursoresPaginas[paginaActual - 2], paginaActual - 1, filtrosAplicados);
   };
 
   const irPaginaSiguiente = () => {
     if (!hayMasReservas || !siguienteCursor) return;
-    cargarPaginaReservas(siguienteCursor, paginaActual + 1);
+    cargarPaginaReservas(siguienteCursor, paginaActual + 1, filtrosAplicados);
+  };
+
+  const aplicarFiltrosReservas = (event) => {
+    event.preventDefault();
+    const { startDateKey, endDateKey } = filtrosFormulario;
+    if (startDateKey && endDateKey && startDateKey > endDateKey) {
+      setMensaje("La fecha desde no puede ser posterior a la fecha hasta.");
+      return;
+    }
+    if (busquedaFiltroCliente.trim() && !clienteFiltroSeleccionado) {
+      setMensaje("Selecciona un cliente de los resultados para filtrar sus reservas.");
+      return;
+    }
+
+    setMensaje("");
+    setCursoresPaginas([null]);
+    setPaginaActual(1);
+    setSiguienteCursor(null);
+    setHayMasReservas(false);
+    setTodasLasReservas([]);
+    setFiltrosAplicados({
+      ...filtrosFormulario,
+      userId: clienteFiltroSeleccionado?.id || ""
+    });
+  };
+
+  const limpiarFiltrosReservas = () => {
+    setMensaje("");
+    setFiltrosFormulario({ startDateKey: "", endDateKey: "", status: "" });
+    setBusquedaFiltroCliente("");
+    setClienteFiltroSeleccionado(null);
+    setClientesFiltroEncontrados([]);
+    setCursoresPaginas([null]);
+    setPaginaActual(1);
+    setSiguienteCursor(null);
+    setHayMasReservas(false);
+    setTodasLasReservas([]);
+    setFiltrosAplicados({ startDateKey: "", endDateKey: "", status: "", userId: "" });
   };
 
   if (!isAdmin) {
@@ -532,6 +622,9 @@ const Admin = () => {
               <input
                 type="time"
                 required
+                min="09:00"
+                max="15:00"
+                step="3600"
                 value={nuevaReserva.startTime}
                 onChange={(event) => setNuevaReserva((current) => ({ ...current, startTime: event.target.value }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -539,10 +632,15 @@ const Admin = () => {
             </label>
 
             <label className="text-xs font-semibold text-gray-700 space-y-1">
-              <span>Hora de fin (bloque de 6 horas)</span>
+              <span>Hora de fin (mínimo 6 horas)</span>
               <input
                 type="time"
                 required
+                min={nuevaReserva.startTime
+                  ? `${String(Number(nuevaReserva.startTime.slice(0, 2)) + 6).padStart(2, "0")}:${nuevaReserva.startTime.slice(3, 5)}`
+                  : "15:00"}
+                max="21:00"
+                step="3600"
                 value={nuevaReserva.endTime}
                 onChange={(event) => setNuevaReserva((current) => ({ ...current, endTime: event.target.value }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -550,7 +648,7 @@ const Admin = () => {
             </label>
 
             <label className="text-xs font-semibold text-gray-700 space-y-1">
-              <span>Total acordado (ARS)</span>
+              <span>Total acordado por toda la duración (ARS)</span>
               <input
                 type="number"
                 required
@@ -608,10 +706,101 @@ const Admin = () => {
       <div className="bg-white p-5 rounded-xl shadow border border-gray-200">
         <h2 className="text-lg font-bold text-gray-800 mb-4">Reservas registradas</h2>
 
+        <form onSubmit={aplicarFiltrosReservas} className="mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <label className="text-xs font-semibold text-gray-700 space-y-1">
+            <span>Desde</span>
+            <input
+              type="date"
+              value={filtrosFormulario.startDateKey}
+              onChange={(event) => setFiltrosFormulario((current) => ({ ...current, startDateKey: event.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="text-xs font-semibold text-gray-700 space-y-1">
+            <span>Hasta</span>
+            <input
+              type="date"
+              value={filtrosFormulario.endDateKey}
+              onChange={(event) => setFiltrosFormulario((current) => ({ ...current, endDateKey: event.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="text-xs font-semibold text-gray-700 space-y-1">
+            <span>Estado</span>
+            <select
+              value={filtrosFormulario.status}
+              onChange={(event) => setFiltrosFormulario((current) => ({ ...current, status: event.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            >
+              <option value="">Todos</option>
+              {Object.entries(estadoEtiquetas).map(([status, label]) => (
+                <option key={status} value={status}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-gray-700 space-y-1">
+            <span>Cliente</span>
+            <div className="relative">
+              <input
+                type="search"
+                autoComplete="off"
+                value={clienteFiltroSeleccionado
+                  ? `${obtenerNombreCliente(clienteFiltroSeleccionado)}${clienteFiltroSeleccionado.whatsapp ? ` · ${clienteFiltroSeleccionado.whatsapp}` : ""}`
+                  : busquedaFiltroCliente}
+                onChange={(event) => {
+                  setBusquedaFiltroCliente(event.target.value);
+                  setClienteFiltroSeleccionado(null);
+                  setClientesFiltroEncontrados([]);
+                }}
+                placeholder="Nombre o teléfono"
+                aria-label="Filtrar reservas por cliente"
+                aria-autocomplete="list"
+                aria-expanded={!clienteFiltroSeleccionado && clientesFiltroEncontrados.length > 0}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              />
+              {!clienteFiltroSeleccionado && clientesFiltroEncontrados.length > 0 && (
+                <ul role="listbox" className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+                  {clientesFiltroEncontrados.map((cliente) => (
+                    <li key={cliente.id} role="option" aria-selected="false">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClienteFiltroSeleccionado(cliente);
+                          setBusquedaFiltroCliente("");
+                          setClientesFiltroEncontrados([]);
+                          setErrorBusquedaFiltroCliente("");
+                        }}
+                        className="w-full px-3 py-2 text-left text-sm hover:bg-purple-50"
+                      >
+                        <span className="block font-semibold text-gray-800">{obtenerNombreCliente(cliente)}</span>
+                        {cliente.whatsapp && <span className="block text-xs text-gray-500">{cliente.whatsapp}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {buscandoFiltroCliente && <span role="status" className="block text-xs text-purple-700">Buscando clientes...</span>}
+            {errorBusquedaFiltroCliente && <span role="alert" className="block text-xs text-rose-700">{errorBusquedaFiltroCliente}</span>}
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" disabled={cargandoReservas} className="px-3 py-2 bg-purple-700 text-white rounded-lg text-sm font-medium hover:bg-purple-800 disabled:opacity-50">
+              Filtrar
+            </button>
+            <button type="button" onClick={limpiarFiltrosReservas} disabled={cargandoReservas} className="px-3 py-2 border rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-50">
+              Limpiar
+            </button>
+          </div>
+        </form>
+
         {cargandoReservas && todasLasReservas.length === 0 ? (
           <p role="status" className="text-sm text-gray-500">Cargando reservas...</p>
         ) : todasLasReservas.length === 0 ? (
-          <p className="text-sm text-gray-500 italic">Todavía no hay reservas registradas.</p>
+          <p className="text-sm text-gray-500 italic">
+            {Object.values(filtrosAplicados).some(Boolean)
+              ? "No hay reservas que coincidan con los filtros."
+              : "Todavía no hay reservas registradas."}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600">
