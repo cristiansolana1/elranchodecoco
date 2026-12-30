@@ -15,10 +15,31 @@ import { obtenerEventosGoogleCalendar } from "../services/googleCalendar";
 import {
   calcularPresupuesto,
   generarEnlaceWhatsApp,
+  formatARS,
   CONFIG_BASE
 } from "../services/pricingEngine";
 
 const PENDING_CALENDAR_DATE_KEY = "rancho_pending_calendar_date";
+
+const OPCIONES_HORA_INICIO = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"];
+
+const obtenerOpcionesHoraFin = (start, permiteHoraExtra = true) => {
+  const startHour = parseInt(String(start || "09:00").split(":")[0], 10);
+  const minEndHour = startHour + 6;
+  const maxEndHour = 21;
+
+  const opciones = [];
+  for (let h = minEndHour; h <= maxEndHour; h++) {
+    const extra = h - minEndHour;
+    if (extra > 0 && !permiteHoraExtra) break;
+    opciones.push({
+      time: `${h.toString().padStart(2, "0")}:00`,
+      totalHours: h - startHour,
+      extraHours: extra
+    });
+  }
+  return opciones;
+};
 
 const obtenerClaveFecha = (fecha) =>
   `${fecha.getFullYear()}-${(fecha.getMonth() + 1).toString().padStart(2, "0")}-${fecha.getDate().toString().padStart(2, "0")}`;
@@ -197,6 +218,8 @@ const Calendar = ({ showHeader = true }) => {
   // Formulario de reserva & presupuesto dinámico
   const [notes, setNotes] = useState("");
   const [presupuestoActual, setPresupuestoActual] = useState(null);
+  const [startTime, setStartTime] = useState("09:00");
+  const [endTime, setEndTime] = useState("15:00");
   const [mensajeStatus, setMensajeStatus] = useState("");
   const [loadingAction, setLoadingAction] = useState(false);
   const [loadingAvailability, setLoadingAvailability] = useState(true);
@@ -206,6 +229,39 @@ const Calendar = ({ showHeader = true }) => {
   const availabilityRequestId = useRef(0);
   const presupuestoRef = useRef(null);
   const [desplazarAPresupuesto, setDesplazarAPresupuesto] = useState(false);
+
+  useEffect(() => {
+    setStartTime("09:00");
+    setEndTime("15:00");
+  }, [seleccionado]);
+
+  const opcionesFin = useMemo(() => {
+    return obtenerOpcionesHoraFin(startTime, presupuestoActual?.permiteHoraExtra);
+  }, [startTime, presupuestoActual?.permiteHoraExtra]);
+
+  const selectedEndOption = useMemo(() => {
+    return opcionesFin.find((opt) => opt.time === endTime) || opcionesFin[0] || { totalHours: 6, extraHours: 0, time: "15:00" };
+  }, [opcionesFin, endTime]);
+
+  const extraHoursCount = selectedEndOption.extraHours || 0;
+  const extraHoursTotalArs = extraHoursCount * (presupuestoActual?.extraHourArs || 0);
+  const grandTotalArs = (presupuestoActual?.totalArs || 0) + extraHoursTotalArs;
+  const balanceConExtraArs = Math.max(0, grandTotalArs - (presupuestoActual?.depositArs || 0));
+
+  const timeOptions = useMemo(() => ({
+    startTime,
+    endTime: selectedEndOption.time || endTime,
+    extraHours: extraHoursCount
+  }), [startTime, selectedEndOption, endTime, extraHoursCount]);
+
+  const handleStartChange = (newStart) => {
+    setStartTime(newStart);
+    const validOptions = obtenerOpcionesHoraFin(newStart, presupuestoActual?.permiteHoraExtra);
+    const isValid = validOptions.some((opt) => opt.time === endTime);
+    if (!isValid) {
+      setEndTime(validOptions[0].time);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -456,7 +512,7 @@ const Calendar = ({ showHeader = true }) => {
     } catch (err) {
       console.error("Error al registrar consulta WhatsApp:", err);
     }
-    const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber);
+    const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber, timeOptions);
     window.open(url, "_blank");
   };
 
@@ -731,9 +787,56 @@ const Calendar = ({ showHeader = true }) => {
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
-                  <span className="text-xs text-gray-400 block font-medium">Total Estancia (6 hs)</span>
-                  <span className="text-2xl font-black text-purple-900">{presupuestoActual.totalArsFormatted}</span>
+                  <span className="text-xs text-gray-400 block font-medium">Total Estancia ({6 + extraHoursCount} hs)</span>
+                  <span className="text-2xl font-black text-purple-900">{formatARS(grandTotalArs)}</span>
                 </div>
+              </div>
+
+              {/* Selección de Horario (Inicio y Fin) */}
+              <div className="bg-purple-50/70 p-4 rounded-xl border border-purple-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wider flex items-center gap-1.5">
+                    ⏰ Selección de Horario del Evento
+                  </h4>
+                  <span className="text-[11px] text-purple-700 font-medium bg-purple-100 px-2.5 py-0.5 rounded-full">
+                    Límite diurno: 09:00 a 21:00 hs
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <label className="block text-xs font-semibold text-gray-700 space-y-1">
+                    <span>Hora de inicio</span>
+                    <select
+                      value={startTime}
+                      onChange={(e) => handleStartChange(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-gray-800 font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none text-sm"
+                    >
+                      {OPCIONES_HORA_INICIO.map((h) => (
+                        <option key={h} value={h}>{h} hs</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block text-xs font-semibold text-gray-700 space-y-1">
+                    <span>Hora de fin</span>
+                    <select
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-gray-800 font-bold focus:ring-2 focus:ring-purple-500 focus:outline-none text-sm"
+                    >
+                      {opcionesFin.map((opcion) => (
+                        <option key={opcion.time} value={opcion.time}>
+                          {opcion.time} hs ({opcion.totalHours} hs total{opcion.extraHours > 0 ? ` · +${opcion.extraHours} hr${opcion.extraHours > 1 ? "s" : ""} extra` : ""})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {extraHoursCount > 0 && (
+                  <div className="p-2.5 bg-purple-100/90 border border-purple-200 rounded-lg text-xs text-purple-950 flex flex-wrap justify-between gap-2 font-medium">
+                    <span>Estadía base 6 hs ({presupuestoActual.totalArsFormatted}) + {extraHoursCount} hr{extraHoursCount > 1 ? "s" : ""} extra ({formatARS(extraHoursTotalArs)})</span>
+                    <span className="font-bold text-purple-900">Total Estancia: {formatARS(grandTotalArs)}</span>
+                  </div>
+                )}
               </div>
 
               {/* Desglose Limpio de Precios (Regla de Oro: Sin porcentajes ni fórmulas) */}
@@ -745,7 +848,7 @@ const Calendar = ({ showHeader = true }) => {
                 </div>
                 <div>
                   <span className="text-xs text-gray-500 block font-medium">Saldo restante en el predio</span>
-                  <span className="font-bold text-gray-800 text-base">{presupuestoActual.balanceArsFormatted}</span>
+                  <span className="font-bold text-gray-800 text-base">{formatARS(balanceConExtraArs)}</span>
                   <span className="text-[11px] text-gray-400 block">A abonar al ingresar</span>
                 </div>
                 <div>
@@ -837,7 +940,7 @@ const Calendar = ({ showHeader = true }) => {
                       {loadingAvailability ? "Actualizando..." : "Reintentar consulta"}
                     </button>
                     <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => {
@@ -861,7 +964,7 @@ const Calendar = ({ showHeader = true }) => {
                       Iniciar sesión
                     </Link>
                     <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => {
@@ -899,7 +1002,7 @@ const Calendar = ({ showHeader = true }) => {
 
                   <div className="pt-2">
                     <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => {
@@ -926,12 +1029,12 @@ const Calendar = ({ showHeader = true }) => {
               {presupuestoActual.fechaLegible}
             </span>
             <span className="text-sm font-black text-purple-900 block">
-              {presupuestoActual.totalArsFormatted}
+              {formatARS(grandTotalArs)}
             </span>
           </div>
           <div>
             <a
-              href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber)}
+              href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => {

@@ -70,4 +70,31 @@ describe("calcularPresupuesto - Matriz de Precios Oficial", () => {
 
     expect(enlace).toMatch(/^https:\/\/wa\.me\/5493881234567\?text=/);
   });
+
+  it("incluye el horario de inicio y fin seleccionado en el mensaje de WhatsApp", () => {
+    const presupuesto = calcularPresupuesto("2027-03-24", { todayOverride: "2027-03-14" });
+    const enlace = generarEnlaceWhatsApp(presupuesto, "Comentario de prueba", "+54 9 388 1234567", {
+      startTime: "11:00",
+      endTime: "17:00",
+      extraHours: 0
+    });
+
+    const decoded = decodeURIComponent(enlace);
+    expect(decoded).toContain("11:00 a 17:00 hs (6 hs total)");
+    expect(decoded).toContain("Comentario de prueba");
+  });
+
+  it("calcula y muestra el total estimado con horas extras en el mensaje de WhatsApp", () => {
+    const presupuesto = calcularPresupuesto("2027-01-16", { bnaRate: defaultRate, todayOverride: "2027-01-06" }); // extraHourArs: 16000
+    const enlace = generarEnlaceWhatsApp(presupuesto, "", "+54 9 388 1234567", {
+      startTime: "10:00",
+      endTime: "18:00",
+      extraHours: 2
+    });
+
+    const decoded = decodeURIComponent(enlace);
+    expect(decoded).toContain("10:00 a 18:00 hs (8 hs total · 2 hrs extra)");
+    expect(decoded).toContain("Horas extras (2 hrs):");
+    expect(decoded).toContain("Presupuesto Total Estimado:");
+  });
 });

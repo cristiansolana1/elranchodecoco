@@ -217,25 +217,42 @@ export function calcularPresupuesto(fechaInput, options = {}) {
 /**
  * Genera el enlace directo a WhatsApp con el mensaje pre-completado y limpio (sin mostrar porcentajes ni fórmulas)
  */
-export function generarEnlaceWhatsApp(presupuesto, clienteNotes = "", whatsappNumber = CONFIG_BASE.whatsappNumber) {
+export function generarEnlaceWhatsApp(
+  presupuesto,
+  clienteNotes = "",
+  whatsappNumber = CONFIG_BASE.whatsappNumber,
+  timeOptions = {}
+) {
   if (!presupuesto) return "#";
+
+  const {
+    startTime = "09:00",
+    endTime = "15:00",
+    extraHours = 0
+  } = timeOptions;
+
+  const extraHoursTotalArs = extraHours * (presupuesto.extraHourArs || 0);
+  const totalConExtraArs = presupuesto.totalArs + extraHoursTotalArs;
+  const saldoConExtraArs = Math.max(0, totalConExtraArs - presupuesto.depositArs);
+  const durationHours = 6 + extraHours;
 
   const textLines = [
     `🌴 *Consulta de Reserva — El Rancho de Coco*`,
     ``,
     `📅 *Fecha solicitada:* ${presupuesto.fechaLegible}`,
-    `⏰ *Horario:* ${presupuesto.timeSlot}`,
+    `⏰ *Horario solicitado:* ${startTime} a ${endTime} hs (${durationHours} hs total${extraHours > 0 ? ` · ${extraHours} hr${extraHours > 1 ? "s" : ""} extra` : ""})`,
     ``,
-    `💵 *Presupuesto Estancia (6 hs):* ${presupuesto.totalArsFormatted}`,
+    `💵 *Alquiler Estancia (6 hs):* ${presupuesto.totalArsFormatted}`,
+    extraHours > 0 ? `⏱️ *Horas extras (${extraHours} hr${extraHours > 1 ? "s" : ""}):* ${formatARS(extraHoursTotalArs)}` : null,
+    extraHours > 0 ? `💰 *Presupuesto Total Estimado:* ${formatARS(totalConExtraArs)}` : null,
     `🔒 *Seña / Depósito de garantía:* ${presupuesto.depositArsFormatted}`,
-    `💳 *Saldo a abonar en el predio:* ${presupuesto.balanceArsFormatted}`,
-    presupuesto.permiteHoraExtra ? `⏱️ *Hora extra opcional:* ${presupuesto.extraHourArsFormatted}` : `⏱️ *Hora extra:* No disponible en esta fecha`,
+    `💳 *Saldo a abonar en el predio:* ${formatARS(saldoConExtraArs)}`,
     ``,
     `⏳ *Validez del presupuesto:* ${presupuesto.validityHours} horas`,
-    clienteNotes ? `📝 *Comentarios:* ${clienteNotes}` : ``,
+    clienteNotes ? `📝 *Comentarios:* ${clienteNotes}` : null,
     ``,
-    `¡Hola! Quisiera confirmar la disponibilidad para realizar la reserva.`
-  ].filter(line => line !== null && line !== undefined);
+    `¡Hola! Quisiera confirmar la disponibilidad para realizar la reserva en el horario de ${startTime} a ${endTime} hs.`
+  ].filter(line => line !== null && line !== undefined && line !== false);
 
   const fullText = textLines.join("\n");
   const destination = String(whatsappNumber).replace(/\D/g, "") || CONFIG_BASE.whatsappNumber;
