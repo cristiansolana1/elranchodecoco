@@ -129,6 +129,8 @@ Las reglas vienen preconfiguradas en el proyecto. Aplicarlas en Firebase Console
 
 ## 🚀 Despliegue en Vercel (Paso a Paso)
 
+La configuración de Vercel en la raíz reescribe las rutas de React Router a `index.html`, de modo que enlaces directos como `/mis-reservas` funcionen al recargar la página. Mantén el directorio raíz del proyecto como raíz del proyecto en Vercel.
+
 ```bash
 # 1. Clonar o asegurar que archivos estén en tu computadora
 git clone <tu-repo-o-descomprimir-zip>
@@ -144,7 +146,7 @@ vercel
 #    - Set up and deploy? Yes
 #    - Which framework? Vite
 #    - Where is your root directory? .
-#    - Where do you want to build and output artifacts? dist
+#    - Where do you want to build and output artifacts? web-app/dist
 #    - Install framework presets? Yes
 
 # 5. ¡Listo! Vercel dará una URL tipo: https://el-rancho-de-coco.vercel.app
