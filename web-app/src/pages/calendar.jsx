@@ -1049,7 +1049,7 @@ const Calendar = ({
                 </div>
               ) : !user ? (
                 <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-3 text-sm text-sky-950">
-                  <p>La reserva la carga y asigna administración. Inicia sesión para consultar las reservas vinculadas a tu cuenta.</p>
+                  <p>Inicia sesión para consultar las reservas vinculadas a tu cuenta.</p>
                   <div className="flex flex-col sm:flex-row gap-3">
                     <Link
                       to="/login"
