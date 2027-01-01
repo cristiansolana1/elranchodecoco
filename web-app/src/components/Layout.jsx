@@ -72,7 +72,7 @@ const Layout = () => {
                   📅 Disponibilidad
                 </Link>
 
-                {user && (
+                {!isAdmin && user && (
                   <Link
                     to="/mis-reservas"
                     className={`px-3.5 py-2 rounded-xl transition-colors ${isMisReservas ? 'bg-purple-50 text-purple-900 font-black' : 'text-gray-600 hover:text-purple-900 hover:bg-gray-50'}`}
@@ -83,6 +83,12 @@ const Layout = () => {
 
                 {isAdmin && (
                   <>
+                    <Link
+                      to="/admin/perfil"
+                      className={`px-3.5 py-2 rounded-xl transition-colors ${location.pathname === '/admin/perfil' ? 'bg-purple-900 text-white font-black' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
+                    >
+                      👑 Perfil Admin
+                    </Link>
                     <Link
                       to="/admin"
                       className={`px-3.5 py-2 rounded-xl transition-colors ${location.pathname === '/admin' ? 'bg-purple-900 text-white font-black' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
@@ -172,7 +178,7 @@ const Layout = () => {
               📅 Disponibilidad y Tarifas
             </Link>
 
-            {user && (
+            {!isAdmin && user && (
               <Link
                 to="/mis-reservas"
                 onClick={() => setMobileMenuOpen(false)}
@@ -185,9 +191,16 @@ const Layout = () => {
             {isAdmin && (
               <>
                 <Link
+                  to="/admin/perfil"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${location.pathname === '/admin/perfil' ? 'text-white bg-purple-900' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
+                >
+                  👑 Perfil Admin
+                </Link>
+                <Link
                   to="/admin"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block px-4 py-2.5 rounded-xl font-bold text-sm text-purple-700 bg-purple-50 hover:bg-purple-100"
+                  className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${location.pathname === '/admin' ? 'text-white bg-purple-900' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
                 >
                   ⚡ Panel Admin
                 </Link>

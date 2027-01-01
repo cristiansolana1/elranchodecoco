@@ -80,6 +80,7 @@ const MyBookings = () => {
   const [profileSuccess, setProfileSuccess] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Carga optimizada de reservas (sin consultas innecesarias de pagos globales)
   useEffect(() => {
     let active = true;
 
@@ -99,7 +100,6 @@ const MyBookings = () => {
     const cargarReservas = async () => {
       try {
         const bookings = await obtenerReservasUsuario(user.uid);
-
         if (active) setReservas(bookings);
       } catch (loadError) {
         console.error("Error al cargar las reservas del usuario:", loadError);
@@ -198,7 +198,6 @@ const MyBookings = () => {
 
   const now = Date.now();
   const historialEstados = new Set(["CANCELADA", "FINALIZADA"]);
-  // Canceled, finished, and past reservations remain visible in history instead of being discarded.
   const proximas = reservas
     .filter((booking) => {
       const endDate = obtenerTimestamp(obtenerFinReserva(booking));

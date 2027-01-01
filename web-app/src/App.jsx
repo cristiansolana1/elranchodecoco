@@ -28,6 +28,7 @@ const Calendar = lazyRetry(() => import("./pages/calendar"));
 const MyBookings = lazyRetry(() => import("./pages/MyBookings"));
 const Admin = lazyRetry(() => import("./pages/admin"));
 const AdminSettings = lazyRetry(() => import("./pages/adminSettings"));
+const AdminProfile = lazyRetry(() => import("./pages/AdminProfile"));
 
 function App() {
   return (
@@ -41,6 +42,7 @@ function App() {
               <Route path="/calendar" element={<Calendar />} />
               <Route path="/mis-reservas" element={<MyBookings />} />
               <Route path="/admin" element={<Admin />} />
+              <Route path="/admin/perfil" element={<AdminProfile />} />
               <Route path="/admin/ajustes" element={<AdminSettings />} />
               <Route path="/" element={<Home />} />
             </Route>
