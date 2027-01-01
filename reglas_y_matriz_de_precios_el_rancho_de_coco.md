@@ -23,7 +23,7 @@ Documentación funcional y técnica para el desarrollo del calendario online de 
 * **Tipo de cambio:** Valor **promedio compra/venta del dólar oficial billete BNA** (`$1.630 ARS/USD` de referencia actual).
 * **Frecuencia de actualización cambiaria:** **Todos los lunes** *(se toma el promedio de apertura o cierre hábil anterior y se mantiene fijo durante toda la semana hasta el lunes siguiente).*
 * **Redondeo comercial:**
-  * **Total de alquiler en ARS:** al múltiplo de **`$5.000`** más cercano (`MROUND(total, 5000)`).
+  * **Total de alquiler en ARS:** al múltiplo de **`$1.000`** más cercano (`MROUND(total, 1000)`).
   * **Hora extra opcional en ARS:** `20%` del valor-hora del alquiler del tramo en ARS, redondeado al múltiplo de **`$1.000`** más cercano.
 * **Tope de piso (límite mínimo):** **`-50%`** sobre el alquiler base (`$100 USD` mínimo de alquiler + `$20 USD` limpieza fija = `$120 USD` total). *Ninguna combinación de descuentos puede perforar este piso.*
 
@@ -42,7 +42,7 @@ Documentación funcional y técnica para el desarrollo del calendario online de 
 
 ```text
 Alquiler_USD = max(200 * Factor_Temporada * Factor_LeadTime, 100)
-Total_ARS    = MROUND((Alquiler_USD + 20) * Dolar_Promedio_BNA, 5000)
+Total_ARS    = MROUND((Alquiler_USD + 20) * Dolar_Promedio_BNA, 1000)
 Saldo_ARS    = Total_ARS - Seña_ARS
 ```
 
@@ -52,20 +52,20 @@ Saldo_ARS    = Total_ARS - Seña_ARS
 
 ## 4. Matriz de Precios Dinámica
 
-*(Valores en ARS calculados con Dólar BNA `$1.630` y redondeo al múltiplo de `$5.000` más cercano)*
+*(Valores en ARS calculados con Dólar BNA `$1.630` y redondeo al múltiplo de `$1.000` más cercano)*
 
 ### A. Temporadas y Fechas Especiales
 
 | Categoría | Vigencia / Días | Ajuste s/ Base (`200 USD`) | Alquiler USD | Total USD *(c/ limp.)* | Total ARS | Seña ARS | Hora Extra ARS |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Súper Pico Fiestas** | 25/12 y 01/01 *(sin Lead Time)* | `+100%` | `$400` | `$420` | **`$685.000`** | `$100.000` | — |
-| **Súper Pico Vísperas** | 24/12 y 31/12 *(cierre estricto, sin hs extra)* | `+75%` | `$350` | `$370` | **`$605.000`** | `$100.000` | No aplica |
-| **Pico Verano** | Dic–Feb *(Vie–Dom y feriados)* | `+50%` | `$300` | `$320` | **`$520.000`** | `$50.000` | `$16.000` |
-| **Verano Entre Semana** | Dic–Feb *(Lun–Jue no feriados)* | `+15%` | `$230` | `$250` | **`$410.000`** | `$50.000` | `$12.000` |
-| **Temporada Media** | Mar–May / Sep–Nov *(todos los días)* | `0%` | `$200` | `$220` | **`$360.000`** | `$50.000` | `$11.000` |
-| **Invierno Fin de Semana** | Jun–Ago *(Vie–Dom y feriados)* | `-25%` | `$150` | `$170` | **`$275.000`** | `$50.000` | `$8.000` |
+| **Súper Pico Vísperas** | 24/12 y 31/12 *(cierre estricto, sin hs extra)* | `+75%` | `$350` | `$370` | **`$603.000`** | `$100.000` | No aplica |
+| **Pico Verano** | Dic–Feb *(Vie–Dom y feriados)* | `+50%` | `$300` | `$320` | **`$522.000`** | `$50.000` | `$16.000` |
+| **Verano Entre Semana** | Dic–Feb *(Lun–Jue no feriados)* | `+15%` | `$230` | `$250` | **`$407.000`** | `$50.000` | `$12.000` |
+| **Temporada Media** | Mar–May / Sep–Nov *(todos los días)* | `0%` | `$200` | `$220` | **`$359.000`** | `$50.000` | `$11.000` |
+| **Invierno Fin de Semana** | Jun–Ago *(Vie–Dom y feriados)* | `-25%` | `$150` | `$170` | **`$277.000`** | `$50.000` | `$8.000` |
 | **Invierno Entre Semana** | Jun–Ago *(Lun–Jue no feriados)* | `-35%` | `$130` | `$150` | **`$245.000`** | `$50.000` | `$7.000` |
-| **Tope de Piso Absoluto** | Límite mínimo acumulado | `-50%` | `$100` | `$120` | **`$195.000`** | `$50.000` | `$5.000` |
+| **Tope de Piso Absoluto** | Límite mínimo acumulado | `-50%` | `$100` | `$120` | **`$196.000`** | `$50.000` | `$5.000` |
 
 ### B. Regla de Anticipación (*Lead Time*)
 *No aplica a las fechas de Fiestas (24/12, 25/12, 31/12, 01/01).*
@@ -87,24 +87,24 @@ Todos los feriados nacionales se equiparan a tarifa de **Fin de Semana** de su t
 | Fecha | Día | Feriado / Celebración | Categoría Aplicada | Total ARS | Seña ARS |
 | :--- | :--- | :--- | :--- | :---: | :---: |
 | **01/01/2027** | Viernes | Año Nuevo | Súper Pico Fiestas *(+100%)* | `$685.000` | `$100.000` |
-| **08/02/2027** | Lunes | Carnaval | Pico Verano *(+50%)* | `$520.000` | `$50.000` |
-| **09/02/2027** | Martes | Carnaval | Pico Verano *(+50%)* | `$520.000` | `$50.000` |
-| **24/03/2027** | Miércoles | Día Nacional de la Memoria | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **25/03/2027** | Jueves | Jueves Santo *(no laborable)* | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **26/03/2027** | Viernes | Viernes Santo | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **02/04/2027** | Viernes | Día del Veterano (Malvinas) | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **01/05/2027** | Sábado | Día del Trabajo | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **25/05/2027** | Martes | Revolución de Mayo | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **17/06/2027** | Jueves | Paso a la Inmortalidad Gral. Güemes | Invierno Finde *(-25%)* | `$275.000` | `$50.000` |
-| **20/06/2027** | Domingo | Paso a la Inmortalidad Gral. Belgrano | Invierno Finde *(-25%)* | `$275.000` | `$50.000` |
-| **09/07/2027** | Viernes | Día de la Independencia | Invierno Finde *(-25%)* | `$275.000` | `$50.000` |
-| **16/08/2027** | Lunes | Paso a la Inmortalidad Gral. San Martín | Invierno Finde *(-25%)* | `$275.000` | `$50.000` |
-| **11/10/2027** | Lunes | Día del Respeto a la Diversidad Cultural | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **22/11/2027** | Lunes | Día de la Soberanía Nacional | Temporada Media *(0%)* | `$360.000` | `$50.000` |
-| **08/12/2027** | Miércoles | Inmaculada Concepción de María | Pico Verano *(+50%)* | `$520.000` | `$50.000` |
-| **24/12/2027** | Viernes | Nochebuena *(cierre estricto)* | Súper Pico Vísperas *(+75%)* | `$605.000` | `$100.000` |
+| **08/02/2027** | Lunes | Carnaval | Pico Verano *(+50%)* | `$522.000` | `$50.000` |
+| **09/02/2027** | Martes | Carnaval | Pico Verano *(+50%)* | `$522.000` | `$50.000` |
+| **24/03/2027** | Miércoles | Día Nacional de la Memoria | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **25/03/2027** | Jueves | Jueves Santo *(no laborable)* | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **26/03/2027** | Viernes | Viernes Santo | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **02/04/2027** | Viernes | Día del Veterano (Malvinas) | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **01/05/2027** | Sábado | Día del Trabajo | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **25/05/2027** | Martes | Revolución de Mayo | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **17/06/2027** | Jueves | Paso a la Inmortalidad Gral. Güemes | Invierno Finde *(-25%)* | `$277.000` | `$50.000` |
+| **20/06/2027** | Domingo | Paso a la Inmortalidad Gral. Belgrano | Invierno Finde *(-25%)* | `$277.000` | `$50.000` |
+| **09/07/2027** | Viernes | Día de la Independencia | Invierno Finde *(-25%)* | `$277.000` | `$50.000` |
+| **16/08/2027** | Lunes | Paso a la Inmortalidad Gral. San Martín | Invierno Finde *(-25%)* | `$277.000` | `$50.000` |
+| **11/10/2027** | Lunes | Día del Respeto a la Diversidad Cultural | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **22/11/2027** | Lunes | Día de la Soberanía Nacional | Temporada Media *(0%)* | `$359.000` | `$50.000` |
+| **08/12/2027** | Miércoles | Inmaculada Concepción de María | Pico Verano *(+50%)* | `$522.000` | `$50.000` |
+| **24/12/2027** | Viernes | Nochebuena *(cierre estricto)* | Súper Pico Vísperas *(+75%)* | `$603.000` | `$100.000` |
 | **25/12/2027** | Sábado | Navidad | Súper Pico Fiestas *(+100%)* | `$685.000` | `$100.000` |
-| **31/12/2027** | Viernes | Fin de Año *(cierre estricto)* | Súper Pico Vísperas *(+75%)* | `$605.000` | `$100.000` |
+| **31/12/2027** | Viernes | Fin de Año *(cierre estricto)* | Súper Pico Vísperas *(+75%)* | `$603.000` | `$100.000` |
 
 ---
 
@@ -128,7 +128,7 @@ Todos los feriados nacionales se equiparan a tarifa de **Fin de Semana** de su t
   "cleaningFeeUsd": 20,
   "bnaRateArs": 1630,
   "bnaLastUpdated": "2026-12-28",
-  "roundingMultipleArs": 5000,
+  "roundingMultipleArs": 1000,
   "extraHourRoundingArs": 1000,
   "minDiscountFloorFactor": 0.5,
   "depositRegularArs": 50000,
@@ -157,9 +157,9 @@ Todos los feriados nacionales se equiparan a tarifa de **Fin de Semana** de su t
   "status": "CONFIRMED",
   "customerName": "Celina Abad",
   "customerPhone": "+5493886XXXXXX",
-  "totalArs": 525000,
-  "depositArs": 100000,
-  "balanceArs": 425000,
+  "totalArs": 522000,
+  "depositArs": 50000,
+  "balanceArs": 472000,
   "extraHourArs": 16000,
   "quoteValidityHours": 48,
   "createdAt": "2026-12-28T10:00:00Z",

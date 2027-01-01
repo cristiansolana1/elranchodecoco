@@ -5,7 +5,7 @@ export const CONFIG_BASE = {
   baseRentUsd: 200,
   cleaningFeeUsd: 20,
   bnaDollarRate: 1630, // Dólar BNA Oficial de referencia
-  roundingTotalArs: 5000,
+  roundingTotalArs: 1000,
   roundingExtraHrArs: 1000,
   depositRegularArs: 50000,
   depositFiestasArs: 100000,

@@ -219,6 +219,7 @@ const Calendar = ({
   const [consultasPeriodo, setConsultasPeriodo] = useState({});
   const [mensajeStatus, setMensajeStatus] = useState("");
   const [loadingAction, setLoadingAction] = useState(false);
+  const [whatsappLoading, setWhatsappLoading] = useState(false);
   const [loadingAvailability, setLoadingAvailability] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
   const [focusFechaPendiente, setFocusFechaPendiente] = useState(null);
@@ -524,14 +525,17 @@ const Calendar = ({
   };
 
   const handleWhatsAppClick = async (presupuesto) => {
-    if (!presupuesto) return;
+    if (!presupuesto || whatsappLoading) return;
+    setWhatsappLoading(true);
     try {
       await registrarConsultaWhatsApp(presupuesto.fechaIso);
     } catch (err) {
       console.error("Error al registrar consulta WhatsApp:", err);
+    } finally {
+      const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber, timeOptions);
+      window.open(url, "_blank");
+      setWhatsappLoading(false);
     }
-    const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber, timeOptions);
-    window.open(url, "_blank");
   };
 
   const handleToggleBloqueoAdmin = async () => {
@@ -1034,18 +1038,15 @@ const Calendar = ({
                     >
                       {loadingAvailability ? "Actualizando..." : "Reintentar consulta"}
                     </button>
-                    <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleWhatsAppClick(presupuestoActual);
-                      }}
-                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
+                    <button
+                      type="button"
+                      disabled={whatsappLoading}
+                      onClick={() => handleWhatsAppClick(presupuestoActual)}
+                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50"
                     >
-                      Consultar por WhatsApp
-                    </a>
+                      {whatsappLoading && <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>}
+                      {whatsappLoading ? "Generando..." : "Consultar por WhatsApp"}
+                    </button>
                   </div>
                 </div>
               ) : !user ? (
@@ -1058,18 +1059,15 @@ const Calendar = ({
                     >
                       Iniciar sesión
                     </Link>
-                    <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleWhatsAppClick(presupuestoActual);
-                      }}
-                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center"
+                    <button
+                      type="button"
+                      disabled={whatsappLoading}
+                      onClick={() => handleWhatsAppClick(presupuestoActual)}
+                      className="min-h-11 px-4 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50"
                     >
-                      Consultar por WhatsApp
-                    </a>
+                      {whatsappLoading && <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>}
+                      {whatsappLoading ? "Generando..." : "Consultar por WhatsApp"}
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -1096,18 +1094,15 @@ const Calendar = ({
                   </div>
 
                   <div className="pt-2">
-                    <a
-                      href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleWhatsAppClick(presupuestoActual);
-                      }}
-                      className="w-full min-h-11 px-5 py-3.5 bg-emerald-700 text-white font-bold text-sm rounded-xl hover:bg-emerald-800 transition-colors shadow-sm text-center flex items-center justify-center gap-2"
+                    <button
+                      type="button"
+                      disabled={whatsappLoading}
+                      onClick={() => handleWhatsAppClick(presupuestoActual)}
+                      className="w-full min-h-11 px-5 py-3.5 bg-emerald-700 text-white font-bold text-sm rounded-xl hover:bg-emerald-800 transition-colors shadow-sm text-center flex items-center justify-center gap-2 disabled:opacity-50"
                     >
-                      💬 Consultar por WhatsApp con Presupuesto
-                    </a>
+                      {whatsappLoading && <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>}
+                      {whatsappLoading ? "Generando presupuesto..." : "💬 Consultar por WhatsApp con Presupuesto"}
+                    </button>
                   </div>
                 </div>
               )}
@@ -1128,19 +1123,16 @@ const Calendar = ({
             </span>
           </div>
           <div>
-            <a
-              href={generarEnlaceWhatsApp(presupuestoActual, notes, whatsappNumber, timeOptions)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                e.preventDefault();
-                handleWhatsAppClick(presupuestoActual);
-              }}
+            <button
+              type="button"
+              disabled={whatsappLoading}
+              onClick={() => handleWhatsAppClick(presupuestoActual)}
               aria-label="Consultar por WhatsApp"
-              className="px-4 py-2.5 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5"
+              className="px-4 py-2.5 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 disabled:opacity-50"
             >
-              💬 Consultar por WhatsApp
-            </a>
+              {whatsappLoading && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>}
+              {whatsappLoading ? "Abriendo..." : "💬 Consultar por WhatsApp"}
+            </button>
           </div>
         </div>
       )}
