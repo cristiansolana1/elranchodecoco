@@ -865,7 +865,7 @@ const Calendar = ({
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
-                  <span className="text-xs text-gray-400 block font-medium">Total Alquiler ({6 + extraHoursCount} hs)</span>
+                  <span className="text-xs text-gray-400 block font-medium">Total Alquiler + Seña ({6 + extraHoursCount} hs)</span>
                   <span className="text-2xl font-black text-purple-900">{formatARS(grandTotalArs)}</span>
                 </div>
               </div>
