@@ -921,9 +921,8 @@ const Calendar = ({
                   </div>
                 )}
                 {presupuestoActual.inquiryIncreasePercent > 0 && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center justify-between font-medium">
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center font-medium">
                     <span>🔥 Ajuste por alta demanda ({presupuestoActual.inquiriesCount} consultas previas en esta fecha)</span>
-                    <span className="font-bold text-amber-900">+{presupuestoActual.inquiryIncreasePercent}%</span>
                   </div>
                 )}
               </div>
