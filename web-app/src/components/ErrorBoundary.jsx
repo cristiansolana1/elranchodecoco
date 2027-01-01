@@ -12,6 +12,22 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error("ErrorBoundary caught an error:", error, errorInfo);
+
+    // Auto-reload on dynamic import / chunk loading failure (e.g. after a new deployment)
+    const errString = error?.toString() || "";
+    if (
+      errString.includes("Failed to fetch dynamically imported module") ||
+      errString.includes("Importing a module script failed") ||
+      errString.includes("Dynamically imported module")
+    ) {
+      const key = "chunk_reload_count";
+      const count = parseInt(sessionStorage.getItem(key) || "0", 10);
+      if (count < 2) {
+        sessionStorage.setItem(key, String(count + 1));
+        window.location.reload();
+        return;
+      }
+    }
   }
 
   render() {
@@ -27,7 +43,10 @@ class ErrorBoundary extends React.Component {
               {this.state.error?.toString()}
             </p>
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                sessionStorage.clear();
+                window.location.reload();
+              }}
               className="w-full py-2.5 bg-purple-700 text-white rounded-xl text-sm font-bold hover:bg-purple-800 transition-colors shadow-sm"
             >
               Recargar Página

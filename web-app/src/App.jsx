@@ -3,13 +3,31 @@ import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./services/authContext";
 import Layout from "./components/Layout";
 
-const Login = lazy(() => import("./pages/login"));
-const Register = lazy(() => import("./pages/register"));
-const Home = lazy(() => import("./pages/Home"));
-const Calendar = lazy(() => import("./pages/calendar"));
-const MyBookings = lazy(() => import("./pages/MyBookings"));
-const Admin = lazy(() => import("./pages/admin"));
-const AdminSettings = lazy(() => import("./pages/adminSettings"));
+function lazyRetry(importFn) {
+  return lazy(async () => {
+    try {
+      return await importFn();
+    } catch (error) {
+      const pageLoadedKey = "app_reload_for_chunk_failure";
+      const hasReloaded = sessionStorage.getItem(pageLoadedKey);
+      if (!hasReloaded) {
+        sessionStorage.setItem(pageLoadedKey, "true");
+        window.location.reload();
+        return { default: () => null };
+      }
+      sessionStorage.removeItem(pageLoadedKey);
+      throw error;
+    }
+  });
+}
+
+const Login = lazyRetry(() => import("./pages/login"));
+const Register = lazyRetry(() => import("./pages/register"));
+const Home = lazyRetry(() => import("./pages/Home"));
+const Calendar = lazyRetry(() => import("./pages/calendar"));
+const MyBookings = lazyRetry(() => import("./pages/MyBookings"));
+const Admin = lazyRetry(() => import("./pages/admin"));
+const AdminSettings = lazyRetry(() => import("./pages/adminSettings"));
 
 function App() {
   return (
