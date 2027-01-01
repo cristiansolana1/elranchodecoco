@@ -685,8 +685,8 @@ const Calendar = ({
 
             <div className="grid grid-cols-7 gap-1 sm:gap-2" style={{ minHeight: "300px" }}>
               {(() => {
-                // Calcular rangos de precios del mes actual para el mapa de calor relativo
-                const validPrices = diasMes.filter(d => d && d.presupuesto).map(d => d.presupuesto.totalArs);
+                // Calcular rangos de precios del mes actual para el mapa de calor relativo (usando saldo sin seña)
+                const validPrices = diasMes.filter(d => d && d.presupuesto).map(d => d.presupuesto.balanceArs);
                 const minPrice = validPrices.length ? Math.min(...validPrices) : 0;
                 const maxPrice = validPrices.length ? Math.max(...validPrices) : 0;
                 const priceRange = maxPrice - minPrice;
@@ -707,7 +707,7 @@ const Calendar = ({
 
                   // Mapa de calor térmico relativo y dinámico para el mes
                   if (mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible") {
-                    const total = diaItem.presupuesto.totalArs;
+                    const total = diaItem.presupuesto.balanceArs;
                     if (priceRange > 0) {
                       const ratio = (total - minPrice) / priceRange;
                       if (ratio <= 0.33) {
@@ -742,12 +742,12 @@ const Calendar = ({
                         }}
                         onClick={() => handleSeleccionar(diaItem)}
                         onKeyDown={(event) => handleNavegacionTeclado(event, diaItem)}
-                        aria-label={`${fechaLegible}: ${estadoAccesible}${diaItem.presupuesto ? `, precio estimado ${diaItem.presupuesto.totalArsFormatted}` : ""}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
+                        aria-label={`${fechaLegible}: ${estadoAccesible}${diaItem.presupuesto ? `, saldo sin seña ${diaItem.presupuesto.balanceArsFormatted}` : ""}${diaItem.fuente ? `, ${diaItem.fuente}` : ""}${diaItem.isToday ? ", hoy" : ""}`}
                         title={mostrarPrecios
                           ? diaItem.presupuesto && estadoVisible === "disponible"
-                            ? `Precio estimado: ${diaItem.presupuesto.totalArsFormatted}`
+                            ? `Saldo sin seña: ${diaItem.presupuesto.balanceArsFormatted} (Total: ${diaItem.presupuesto.totalArsFormatted})`
                             : diaItem.estado === "desconocido" ? "Disponibilidad sin verificar" : "Fecha no disponible"
-                          : `${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? ` - ${diaItem.presupuesto.totalArsFormatted}` : ""}`}
+                          : `${etiquetasEstado[estadoVisible]}${diaItem.presupuesto ? ` - ${diaItem.presupuesto.balanceArsFormatted}` : ""}`}
                         aria-pressed={isSelected}
                         aria-describedby="calendar-keyboard-help"
                         className={`w-full min-w-0 h-14 sm:h-16 border rounded-xl flex flex-col items-center justify-center p-1 relative transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-700 focus-visible:ring-offset-2 ${bgClass} ${isSelected ? 'ring-2 ring-purple-700 ring-offset-2 font-bold shadow-md' : ''} ${diaItem.isToday ? 'border-2 border-purple-700' : ''}`}
@@ -755,7 +755,7 @@ const Calendar = ({
                         <span className="text-xs sm:text-sm font-bold">{diaItem.dia}</span>
                         {mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible" ? (
                           <span className="text-[9px] sm:text-[10px] font-black text-purple-950 bg-white/95 px-1.5 py-0.5 rounded-md shadow-2xs mt-0.5">
-                            ${Math.round(diaItem.presupuesto.totalArs / 1000)}k
+                            ${Math.round(diaItem.presupuesto.balanceArs / 1000)}k
                           </span>
                         ) : !mostrarPrecios ? (
                           <span aria-hidden="true" className="text-[8px] sm:text-[9px] font-semibold text-gray-500 mt-0.5">
@@ -771,9 +771,10 @@ const Calendar = ({
 
                       {/* Tooltip flotante en Desktop (Hover Preview) */}
                       {mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible" && (
-                        <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden sm:group-hover:block z-50 w-44 p-2 bg-gray-900/95 backdrop-blur-xs text-white text-xs rounded-xl shadow-2xl pointer-events-none text-center border border-gray-700">
-                          <p className="font-bold text-emerald-300 text-sm">{diaItem.presupuesto.totalArsFormatted}</p>
-                          <p className="text-[10px] text-gray-300 capitalize mt-0.5 truncate">{diaItem.presupuesto.categoriaNombre}</p>
+                        <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden sm:group-hover:block z-50 w-48 p-2 bg-gray-900/95 backdrop-blur-xs text-white text-xs rounded-xl shadow-2xl pointer-events-none text-center border border-gray-700">
+                          <p className="font-bold text-emerald-300 text-sm">{diaItem.presupuesto.balanceArsFormatted}</p>
+                          <p className="text-[10px] text-gray-300 mt-0.5">Saldo sin seña (en predio)</p>
+                          <p className="text-[9px] text-gray-400 capitalize mt-0.5 truncate">{diaItem.presupuesto.categoriaNombre}</p>
                           <p className="text-[9px] text-purple-300 mt-1 font-medium">Click para seleccionar</p>
                           <div className="absolute top-full left-1/2 transform -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-900"></div>
                         </div>
