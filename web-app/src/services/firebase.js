@@ -182,28 +182,29 @@ export const onAuthStateChangedCustom = (authObj, callback) => {
 
 export const crearReserva = async (booking) => {
   if (db) {
-    const bookingRef = doc(collection(db, "bookings"));
     const dateKey = booking.dateKey || obtenerClaveFecha(booking.startDate);
     const availabilityRef = doc(db, "blockedDates", dateKey);
+    const bookingRef = doc(collection(db, "bookings"));
+
+    const bookingsOnDate = await getDocs(query(
+      collection(db, "bookings"),
+      where("dateKey", "==", dateKey)
+    ));
+    const hasOverlappingBooking = bookingsOnDate.docs.some((bookingDoc) => {
+      const existing = bookingDoc.data();
+      if (["CANCELADA", "FINALIZADA"].includes(String(existing.status || "").toUpperCase())) {
+        return false;
+      }
+      return Number(existing.startDate) < Number(booking.endDate)
+        && Number(existing.endDate) > Number(booking.startDate);
+    });
+    if (hasOverlappingBooking) {
+      throw new Error("La fecha ya está ocupada o bloqueada.");
+    }
+
     await runTransaction(db, async (transaction) => {
       const availability = await transaction.get(availabilityRef);
       if (availability.exists()) {
-        throw new Error("La fecha ya está ocupada o bloqueada.");
-      }
-
-      const bookingsOnDate = await transaction.get(query(
-        collection(db, "bookings"),
-        where("dateKey", "==", dateKey)
-      ));
-      const hasOverlappingBooking = bookingsOnDate.docs.some((bookingDoc) => {
-        const existing = bookingDoc.data();
-        if (["CANCELADA", "FINALIZADA"].includes(String(existing.status || "").toUpperCase())) {
-          return false;
-        }
-        return Number(existing.startDate) < Number(booking.endDate)
-          && Number(existing.endDate) > Number(booking.startDate);
-      });
-      if (hasOverlappingBooking) {
         throw new Error("La fecha ya está ocupada o bloqueada.");
       }
 

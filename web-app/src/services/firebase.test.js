@@ -297,6 +297,7 @@ describe("crearReserva en Firestore", () => {
     firestoreMocks.db = {};
     firestoreMocks.doc.mockClear();
     firestoreMocks.query.mockClear();
+    firestoreMocks.getDocs.mockReset();
     firestoreMocks.runTransaction.mockClear();
     firestoreMocks.transactionGet.mockReset();
     firestoreMocks.transactionSet.mockReset();
@@ -315,22 +316,20 @@ describe("crearReserva en Firestore", () => {
   };
 
   it("rechaza una reserva que se superpone con otra reserva activa del día", async () => {
-    firestoreMocks.transactionGet
-      .mockResolvedValueOnce({ exists: () => false })
-      .mockResolvedValueOnce({
-        docs: [{
-          data: () => ({
-            startDate: booking.startDate + 60 * 60 * 1000,
-            endDate: booking.endDate + 60 * 60 * 1000,
-            status: "PENDIENTE"
-          })
-        }]
-      });
+    firestoreMocks.getDocs.mockResolvedValueOnce({
+      docs: [{
+        data: () => ({
+          startDate: booking.startDate + 60 * 60 * 1000,
+          endDate: booking.endDate + 60 * 60 * 1000,
+          status: "PENDIENTE"
+        })
+      }]
+    });
 
     await expect(crearReservaFirestore(booking)).rejects.toThrow("La fecha ya está ocupada o bloqueada.");
 
     expect(firestoreMocks.transactionSet).not.toHaveBeenCalled();
-    expect(firestoreMocks.transactionGet.mock.calls[1][0].constraints).toContainEqual({
+    expect(firestoreMocks.getDocs.mock.calls[0][0].constraints).toContainEqual({
       type: "where",
       field: "dateKey",
       operator: "==",
@@ -339,6 +338,7 @@ describe("crearReserva en Firestore", () => {
   });
 
   it("rechaza un bloqueo del día sin consultar las reservas", async () => {
+    firestoreMocks.getDocs.mockResolvedValueOnce({ docs: [] });
     firestoreMocks.transactionGet.mockResolvedValueOnce({ exists: () => true });
 
     await expect(crearReservaFirestore(booking)).rejects.toThrow("La fecha ya está ocupada o bloqueada.");
@@ -348,17 +348,16 @@ describe("crearReserva en Firestore", () => {
   });
 
   it("ignora reservas canceladas y escribe reserva y bloqueo en una sola transacción", async () => {
-    firestoreMocks.transactionGet
-      .mockResolvedValueOnce({ exists: () => false })
-      .mockResolvedValueOnce({
-        docs: ["CANCELADA", "FINALIZADA"].map((status) => ({
-          data: () => ({
-            startDate: booking.startDate,
-            endDate: booking.endDate,
-            status
-          })
-        }))
-      });
+    firestoreMocks.getDocs.mockResolvedValueOnce({
+      docs: ["CANCELADA", "FINALIZADA"].map((status) => ({
+        data: () => ({
+          startDate: booking.startDate,
+          endDate: booking.endDate,
+          status
+        })
+      }))
+    });
+    firestoreMocks.transactionGet.mockResolvedValueOnce({ exists: () => false });
 
     await expect(crearReservaFirestore(booking)).resolves.toBe("booking-new");
 
