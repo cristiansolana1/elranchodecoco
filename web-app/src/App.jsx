@@ -21,13 +21,13 @@ function lazyRetry(importFn) {
   });
 }
 
-const Login = lazyRetry(() => import("./pages/Login"));
-const Register = lazyRetry(() => import("./pages/Register"));
+const Login = lazyRetry(() => import("./pages/login"));
+const Register = lazyRetry(() => import("./pages/register"));
 const Home = lazyRetry(() => import("./pages/Home"));
-const Calendar = lazyRetry(() => import("./pages/Calendar"));
+const Calendar = lazyRetry(() => import("./pages/calendar"));
 const MyBookings = lazyRetry(() => import("./pages/MyBookings"));
 const AdminManagement = lazyRetry(() => import("./pages/AdminManagement"));
-const AdminSettings = lazyRetry(() => import("./pages/AdminSettings"));
+const AdminSettings = lazyRetry(() => import("./pages/adminSettings"));
 const AdminDashboard = lazyRetry(() => import("./pages/AdminDashboard"));
 
 function App() {
