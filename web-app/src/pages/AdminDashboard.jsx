@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { obtenerPaginaReservas } from "../services/firebase";
-import { descargarArchivoICal } from "../services/googleCalendar";
+
 import { formatearImporte } from "../utils/formatters";
 import { mesesNombres } from "../utils/dateUtils";
 
@@ -136,18 +136,7 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => descargarArchivoICal(reservas)}
-            disabled={loading || reservas.length === 0}
-            className="px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold rounded-xl transition-colors shadow-2xs flex items-center gap-1.5 disabled:opacity-50"
-            title="Descargar archivo de calendario iCal / .ics para sincronizar con Google Calendar, Apple Calendar o Outlook"
-          >
-            <span>🗓️</span>
-            <span>Exportar iCal (.ics)</span>
-          </button>
-        </div>
+
       </header>
 
       {/* Pestañas de Acceso Rápido Administrativo */}
