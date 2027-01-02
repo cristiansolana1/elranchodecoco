@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { obtenerReservasUsuario, obtenerPagosReserva } from "../services/firebase";
+import { obtenerReservasUsuario, obtenerPagosReserva, obtenerNumeroWhatsApp } from "../services/firebase";
+import { CONFIG_BASE } from "../services/pricingEngine";
+import UserProfileCard from "../components/profile/UserProfileCard";
+import EditProfileModal from "../components/profile/EditProfileModal";
+import { formatearImporte } from "../utils/formatters";
+import {
+  obtenerTimestamp,
+  obtenerInicioReserva,
+  obtenerFinReserva,
+  formatearFecha,
+  formatearHora
+} from "../utils/dateUtils";
 
 const estadoEstilos = {
   CONFIRMADA: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -17,71 +28,40 @@ const estadoEtiquetas = {
   CANCELADA: "Cancelada"
 };
 
-const obtenerTimestamp = (value) => {
-  if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "number") return value;
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const date = new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
-    return date.getTime();
-  }
-  const timestamp = new Date(value).getTime();
-  return Number.isNaN(timestamp) ? null : timestamp;
+const paymentStatusStyles = {
+  Pagado: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  "Pago parcial": "bg-amber-50 text-amber-800 border-amber-200",
+  "Pendiente de pago": "bg-rose-50 text-rose-800 border-rose-200",
+  "No informado": "bg-gray-50 text-gray-700 border-gray-200"
 };
-
-const obtenerInicioReserva = (booking) => booking.startDate ?? booking.date;
-const obtenerFinReserva = (booking) => booking.endDate ?? booking.startDate ?? booking.date;
-
-const formatearFecha = (value, options = {}) => {
-  if (value === null || value === undefined || value === "") return "Fecha no disponible";
-  const isDateOnly = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-  const date = isDateOnly
-    ? new Date(Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)), 12))
-    : new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Fecha no disponible"
-    : date.toLocaleDateString("es-AR", {
-      ...options,
-      timeZone: isDateOnly ? "UTC" : "America/Argentina/Jujuy"
-    });
-};
-
-const formatearHora = (value) => {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return "Horario no especificado";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleTimeString("es-AR", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: "America/Argentina/Jujuy"
-    });
-};
-
-const formatearImporte = (value) =>
-  `$${Number(value || 0).toLocaleString("es-AR")}`;
 
 const MyBookings = () => {
   const { user, loading: authLoading, updateProfile } = useAuth();
   const [reservas, setReservas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
   const [paymentsByBooking, setPaymentsByBooking] = useState({});
   const [expandedBookingId, setExpandedBookingId] = useState(null);
   const [loadingPaymentsId, setLoadingPaymentsId] = useState(null);
+  const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
 
-  // Estado para la edición de perfil (Teléfono / WhatsApp)
+  // Estado para la pestaña activa ("proximas" o "historial")
+  const [activeTab, setActiveTab] = useState("proximas");
+
+  // Estado para la edición de perfil
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [phoneInput, setPhoneInput] = useState("");
-  const [firstNameInput, setFirstNameInput] = useState("");
-  const [lastNameInput, setLastNameInput] = useState("");
   const [profileError, setProfileError] = useState("");
   const [profileSuccess, setProfileSuccess] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Carga optimizada de reservas (sin consultas innecesarias de pagos globales)
+  useEffect(() => {
+    let active = true;
+    obtenerNumeroWhatsApp().then((num) => {
+      if (active && num) setWhatsappNumber(num);
+    });
+    return () => { active = false; };
+  }, []);
+
   useEffect(() => {
     let active = true;
 
@@ -114,40 +94,25 @@ const MyBookings = () => {
 
     cargarReservas();
     return () => { active = false; };
-  }, [user, refreshKey]);
+  }, [user]);
 
   const handleOpenEditProfile = () => {
-    setPhoneInput(user?.whatsapp || "");
-    setFirstNameInput(user?.firstName || "");
-    setLastNameInput(user?.lastName || "");
     setProfileError("");
     setIsEditingProfile(true);
   };
 
-  const handleSaveProfile = async (e) => {
-    e.preventDefault();
-    const cleanPhone = phoneInput.trim();
-    const digitsOnly = cleanPhone.replace(/\D/g, "");
-    if (!cleanPhone || digitsOnly.length < 8) {
-      setProfileError("Por favor ingresa un número de teléfono o WhatsApp válido (mínimo 8 dígitos).");
-      return;
-    }
-
+  const handleSaveProfile = async (profileData) => {
     setSavingProfile(true);
     setProfileError("");
     setProfileSuccess("");
 
     try {
-      await updateProfile({
-        whatsapp: cleanPhone,
-        firstName: firstNameInput.trim() || user?.firstName || "",
-        lastName: lastNameInput.trim() || user?.lastName || ""
-      });
-      setProfileSuccess("¡Número de teléfono actualizado con éxito!");
+      await updateProfile(profileData);
+      setProfileSuccess("¡Datos de contacto actualizados con éxito!");
       setIsEditingProfile(false);
       setTimeout(() => setProfileSuccess(""), 4000);
     } catch (err) {
-      setProfileError(err.message || "Error al actualizar el teléfono.");
+      setProfileError(err.message || "Error al actualizar los datos.");
     } finally {
       setSavingProfile(false);
     }
@@ -172,6 +137,12 @@ const MyBookings = () => {
     } finally {
       setLoadingPaymentsId(null);
     }
+  };
+
+  const handleWhatsAppBooking = (reserva) => {
+    const fechaStr = formatearFecha(obtenerInicioReserva(reserva), { day: 'numeric', month: 'long', year: 'numeric' });
+    const text = encodeURIComponent(`Hola! Quisiera consultar sobre mi reserva para el ${fechaStr} en El Rancho de Coco.`);
+    window.open(`https://wa.me/${whatsappNumber}?text=${text}`, "_blank");
   };
 
   if (authLoading || loading) {
@@ -229,16 +200,23 @@ const MyBookings = () => {
           ? "Pago parcial"
           : "Pendiente de pago";
 
+    const paymentBadgeStyle = paymentStatusStyles[paymentStatus] || paymentStatusStyles["No informado"];
+
     return (
       <article
         key={reserva.id}
-        className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs space-y-4"
+        className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs space-y-4 transition-all hover:border-purple-200"
       >
         <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-gray-50 pb-3">
           <div>
-            <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${badgeClass}`}>
-              {statusLabel}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${badgeClass}`}>
+                {statusLabel}
+              </span>
+              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${paymentBadgeStyle}`}>
+                {paymentStatus}
+              </span>
+            </div>
             <h3 className="text-base font-bold text-gray-900 mt-2 capitalize">
               {formatearFecha(fechaInicio, {
                 weekday: "long",
@@ -248,9 +226,9 @@ const MyBookings = () => {
               })}
             </h3>
             <p className="text-xs text-gray-500 mt-1">
-              {formatearHora(fechaInicio)}
+              ⏱️ {formatearHora(fechaInicio)}
               {" – "}
-              {formatearHora(fechaFin)}
+              {formatearHora(fechaFin)} hs
             </p>
           </div>
           <div className="text-left sm:text-right">
@@ -259,115 +237,86 @@ const MyBookings = () => {
           </div>
         </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600 bg-gray-50/70 p-3 rounded-xl">
           {reserva.numPeople && (
-            <p><span className="font-semibold text-gray-700">Personas:</span> {reserva.numPeople}</p>
+            <p><span className="font-semibold text-gray-700">👥 Personas:</span> {reserva.numPeople}</p>
           )}
           {reserva.notes && (
-            <p><span className="font-semibold text-gray-700">Detalle:</span> {reserva.notes}</p>
+            <p className="sm:col-span-2"><span className="font-semibold text-gray-700">📝 Detalle:</span> {reserva.notes}</p>
           )}
-          <p><span className="font-semibold text-gray-700">Pagado neto:</span> {formatearImporte(paidArs)}</p>
-          <p><span className="font-semibold text-gray-700">Saldo pendiente:</span> {formatearImporte(saldoArs)}</p>
-          <p><span className="font-semibold text-gray-700">Estado del pago:</span> {paymentStatus}</p>
+          <p><span className="font-semibold text-gray-700">💵 Pagado neto:</span> {formatearImporte(paidArs)}</p>
+          <p><span className="font-semibold text-gray-700">⏳ Saldo pendiente:</span> {formatearImporte(saldoArs)}</p>
         </div>
 
-        <div className="space-y-2">
+        {/* Acciones Rápidas Directas (Mobile & Desktop Friendly) */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t border-gray-100">
           <button
             type="button"
             onClick={() => alternarPagos(reserva.id)}
-            className="text-xs font-bold text-purple-800 hover:text-purple-950"
+            className="px-4 py-2.5 bg-purple-50 hover:bg-purple-100 text-purple-900 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 min-h-11"
           >
-            {expandedBookingId === reserva.id ? "Ocultar pagos" : "Ver pagos"}
+            <span>💳</span>
+            <span>{expandedBookingId === reserva.id ? "Ocultar pagos y saldo" : "Ver pagos y saldo"}</span>
           </button>
-          {expandedBookingId === reserva.id && (
-            <div>
-              <h4 className="text-xs font-bold text-gray-800">Pagos y devoluciones registrados</h4>
-              {loadingPaymentsId === reserva.id ? (
-                <p role="status" className="text-xs text-gray-500">Cargando pagos...</p>
-              ) : paymentsByBooking[reserva.id]?.length ? (
-                <ul className="divide-y divide-gray-100">
-                  {paymentsByBooking[reserva.id]
-                    .slice()
-                    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-                    .map((payment) => (
-                      <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
-                        <span className="text-gray-600">
-                          {formatearFecha(payment.date)} · {payment.type === "DEVOLUCION_SENA" ? "Devolución de seña" : payment.method}
-                          {payment.type === "DEVOLUCION_SENA" && payment.method ? ` · ${payment.method}` : ""}
-                          {payment.note ? ` · ${payment.note}` : ""}
-                        </span>
-                        <span className={`font-bold ${payment.type === "DEVOLUCION_SENA" ? "text-rose-700" : "text-gray-800"}`}>
-                          {payment.type === "DEVOLUCION_SENA" ? "− " : "+ "}
-                          {formatearImporte(payment.amountArs)}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-gray-500">Aún no hay pagos ni devoluciones registrados.</p>
-              )}
-            </div>
-          )}
+
+          <button
+            type="button"
+            onClick={() => handleWhatsAppBooking(reserva)}
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-2xs min-h-11"
+          >
+            <span>💬</span>
+            <span>Consultar por WhatsApp</span>
+          </button>
         </div>
+
+        {expandedBookingId === reserva?.id || expandedBookingId === reserva.id && (
+          <div className="pt-2">
+            {expandedBookingId === reserva.id && (
+              <div className="bg-purple-50/40 p-4 rounded-xl border border-purple-100 space-y-3">
+                <h4 className="text-xs font-bold text-gray-800">Pagos y devoluciones registrados</h4>
+                {loadingPaymentsId === reserva.id ? (
+                  <p role="status" className="text-xs text-gray-500 animate-pulse">Cargando pagos...</p>
+                ) : paymentsByBooking[reserva.id]?.length ? (
+                  <ul className="divide-y divide-purple-100">
+                    {paymentsByBooking[reserva.id]
+                      .slice()
+                      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+                      .map((payment) => (
+                        <li key={payment.id} className="py-2 flex flex-wrap justify-between gap-2 text-xs">
+                          <span className="text-gray-600">
+                            {formatearFecha(payment.date)} · {payment.type === "DEVOLUCION_SENA" ? "Devolución de seña" : payment.method}
+                            {payment.type === "DEVOLUCION_SENA" && payment.method ? ` · ${payment.method}` : ""}
+                            {payment.note ? ` · ${payment.note}` : ""}
+                          </span>
+                          <span className={`font-bold ${payment.type === "DEVOLUCION_SENA" ? "text-rose-700" : "text-gray-800"}`}>
+                            {payment.type === "DEVOLUCION_SENA" ? "− " : "+ "}
+                            {formatearImporte(payment.amountArs)}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-gray-500 italic">Aún no hay pagos ni devoluciones registrados.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </article>
     );
   };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
-      <header className="bg-white p-5 rounded-2xl shadow-xs border border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-black text-gray-900">Mis Reservas</h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Consulta las reservas y los pagos que el administrador asignó a tu cuenta.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setRefreshKey((current) => current + 1)}
-          disabled={loading}
-          className="px-4 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold rounded-xl disabled:opacity-50"
-        >
-          {loading ? "Actualizando..." : "Actualizar"}
-        </button>
+      <header className="bg-white p-5 rounded-2xl shadow-xs border border-gray-100">
+        <h1 className="text-xl font-black text-gray-900">Mis Reservas</h1>
+        <p className="text-xs text-gray-500 mt-0.5">
+          Consulta las reservas y los pagos que el administrador asignó a tu cuenta.
+        </p>
       </header>
 
-      {/* Tarjeta de Perfil y Datos de Contacto del Cliente */}
-      <section className="bg-white p-5 rounded-2xl shadow-xs border border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-900 font-black flex items-center justify-center text-lg shadow-2xs shrink-0">
-            {user?.firstName ? user.firstName[0].toUpperCase() : (user?.email ? user.email[0].toUpperCase() : "U")}
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900">
-                {user?.firstName || user?.lastName ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : (user?.displayName || "Usuario")}
-              </h2>
-              {user?.role === "admin" && (
-                <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
-                  Admin
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-gray-500 font-medium truncate max-w-xs">{user?.email}</p>
-            <div className="flex items-center gap-1.5 mt-1 text-xs text-gray-700">
-              <span className="font-semibold text-gray-500">WhatsApp:</span>
-              <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-100">
-                {user?.whatsapp ? user.whatsapp : "No especificado"}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleOpenEditProfile}
-          className="px-4 py-2.5 bg-purple-900 text-white hover:bg-purple-950 text-xs font-bold rounded-xl transition-colors shadow-2xs flex items-center justify-center gap-2 shrink-0"
-        >
-          <span>📱</span>
-          <span>Editar teléfono</span>
-        </button>
-      </section>
+      {/* Tarjeta de Perfil Modularizada */}
+      <UserProfileCard user={user} onEditProfile={handleOpenEditProfile} />
 
       {/* Mensaje de éxito al actualizar perfil */}
       {profileSuccess && (
@@ -377,97 +326,15 @@ const MyBookings = () => {
         </div>
       )}
 
-      {/* Modal de Edición de Perfil (Optimizado para Mobile & Desktop) */}
-      {isEditingProfile && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-gray-900/60 backdrop-blur-xs overflow-y-auto min-h-full"
-        >
-          <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-gray-100 max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[90vh] sm:max-h-[85vh] overflow-y-auto my-0 sm:my-auto transform transition-all">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-gray-900">Actualizar datos de contacto</h3>
-                <p className="text-xs text-gray-500 mt-0.5">Mantén tu número de WhatsApp actualizado para coordinar reservas.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingProfile(false)}
-                className="text-gray-400 hover:text-gray-600 p-2 min-w-10 min-h-10 rounded-xl hover:bg-gray-100 flex items-center justify-center text-lg"
-                aria-label="Cerrar modal"
-              >
-                ✕
-              </button>
-            </div>
-
-            {profileError && (
-              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {profileError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                  Número de WhatsApp / Teléfono *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="Ej. +54 9 388 6000000"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 text-base sm:text-sm focus:ring-2 focus:ring-purple-700 focus:outline-none font-medium min-h-12"
-                />
-                <p className="text-[11px] text-gray-400 mt-1">
-                  Este número se utiliza para vincular y confirmar tus reservas con la administración.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nombre</label>
-                  <input
-                    type="text"
-                    value={firstNameInput}
-                    onChange={(e) => setFirstNameInput(e.target.value)}
-                    placeholder="Tu nombre"
-                    className="w-full px-4 py-3 sm:py-2.5 border border-gray-300 rounded-xl text-gray-900 text-base sm:text-sm focus:ring-2 focus:ring-purple-700 focus:outline-none font-medium min-h-12 sm:min-h-10"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Apellido</label>
-                  <input
-                    type="text"
-                    value={lastNameInput}
-                    onChange={(e) => setLastNameInput(e.target.value)}
-                    placeholder="Tu apellido"
-                    className="w-full px-4 py-3 sm:py-2.5 border border-gray-300 rounded-xl text-gray-900 text-base sm:text-sm focus:ring-2 focus:ring-purple-700 focus:outline-none font-medium min-h-12 sm:min-h-10"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingProfile(false)}
-                  disabled={savingProfile}
-                  className="w-full sm:w-auto px-4 py-3 sm:py-2.5 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors min-h-12 sm:min-h-10"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="w-full sm:w-auto px-5 py-3 sm:py-2.5 text-xs font-bold text-white bg-purple-700 hover:bg-purple-800 rounded-xl transition-colors shadow-xs disabled:opacity-50 min-h-12 sm:min-h-10"
-                >
-                  {savingProfile ? "Guardando..." : "Guardar cambios"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Modal de Edición de Perfil Modularizado */}
+      <EditProfileModal
+        isOpen={isEditingProfile}
+        onClose={() => setIsEditingProfile(false)}
+        user={user}
+        onSave={handleSaveProfile}
+        saving={savingProfile}
+        error={profileError}
+      />
 
       {error && (
         <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm">
@@ -475,19 +342,55 @@ const MyBookings = () => {
         </div>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-base font-bold text-gray-800">Próximas reservas ({proximas.length})</h2>
-        {proximas.length
-          ? proximas.map(renderReserva)
-          : <p className="bg-white p-5 rounded-xl border border-gray-100 text-sm text-gray-500">No tienes reservas próximas asignadas.</p>}
-      </section>
+      {/* Pestañas de Navegación (Tabs) Optimizado para Celulares */}
+      <div className="flex bg-gray-100 p-1 rounded-2xl gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab("proximas")}
+          className={`flex-1 py-3 px-4 text-xs font-bold rounded-xl transition-all min-h-11 flex items-center justify-center gap-2 ${activeTab === "proximas" ? 'bg-white text-purple-950 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+        >
+          <span>📅 Próximas reservas</span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${activeTab === "proximas" ? 'bg-purple-100 text-purple-900' : 'bg-gray-200 text-gray-700'}`}>
+            {proximas.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("historial")}
+          className={`flex-1 py-3 px-4 text-xs font-bold rounded-xl transition-all min-h-11 flex items-center justify-center gap-2 ${activeTab === "historial" ? 'bg-white text-purple-950 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+        >
+          <span>📋 Historial</span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${activeTab === "historial" ? 'bg-purple-100 text-purple-900' : 'bg-gray-200 text-gray-700'}`}>
+            {historial.length}
+          </span>
+        </button>
+      </div>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-bold text-gray-800">Historial ({historial.length})</h2>
-        {historial.length
-          ? historial.map(renderReserva)
-          : <p className="bg-white p-5 rounded-xl border border-gray-100 text-sm text-gray-500">Todavía no tienes reservas en el historial.</p>}
-      </section>
+      {/* Contenido según Pestaña Activa */}
+      {activeTab === "proximas" ? (
+        <section className="space-y-3">
+          {proximas.length
+            ? proximas.map(renderReserva)
+            : (
+              <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center space-y-3">
+                <span className="text-3xl">🌴</span>
+                <p className="text-sm text-gray-600 font-medium">No tienes reservas próximas asignadas.</p>
+                <Link
+                  to="/calendar"
+                  className="inline-block px-4 py-2.5 bg-purple-700 text-white text-xs font-bold rounded-xl hover:bg-purple-800 transition-colors shadow-xs"
+                >
+                  📅 Ver disponibilidad y reservar
+                </Link>
+              </div>
+            )}
+        </section>
+      ) : (
+        <section className="space-y-3">
+          {historial.length
+            ? historial.map(renderReserva)
+            : <p className="bg-white p-5 rounded-2xl border border-gray-100 text-sm text-gray-500 italic text-center">Todavía no tienes reservas en el historial.</p>}
+        </section>
+      )}
 
     </div>
   );

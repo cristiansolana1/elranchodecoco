@@ -3,6 +3,7 @@ import { Outlet, Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { obtenerNumeroWhatsApp } from "../services/firebase";
 import { CONFIG_BASE } from "../services/pricingEngine";
+import { formatPhoneDisplay } from "../utils/formatters";
 
 const Layout = () => {
   const { user, loading, logout } = useAuth();
@@ -18,14 +19,6 @@ const Layout = () => {
     });
     return () => { active = false; };
   }, []);
-
-  const formatPhoneDisplay = (num) => {
-    const clean = String(num || "").replace(/\D/g, "");
-    if (clean.length >= 10) {
-      return `+${clean.slice(0, 2)} ${clean.slice(2, 4)} ${clean.slice(4, 7)}-${clean.slice(7)}`;
-    }
-    return num;
-  };
 
   const handleLogout = async () => {
     try {
@@ -84,10 +77,10 @@ const Layout = () => {
                 {isAdmin && (
                   <>
                     <Link
-                      to="/admin/perfil"
-                      className={`px-3.5 py-2 rounded-xl transition-colors ${location.pathname === '/admin/perfil' ? 'bg-purple-900 text-white font-black' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
+                      to="/admin/dashboard"
+                      className={`px-3.5 py-2 rounded-xl transition-colors ${location.pathname === '/admin/dashboard' || location.pathname === '/admin/perfil' ? 'bg-purple-900 text-white font-black' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
                     >
-                      👑 Perfil Admin
+                      📊 Resumen Admin
                     </Link>
                     <Link
                       to="/admin"
@@ -191,11 +184,11 @@ const Layout = () => {
             {isAdmin && (
               <>
                 <Link
-                  to="/admin/perfil"
+                  to="/admin/dashboard"
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${location.pathname === '/admin/perfil' ? 'text-white bg-purple-900' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
+                  className={`block px-4 py-2.5 rounded-xl font-bold text-sm ${location.pathname === '/admin/dashboard' || location.pathname === '/admin/perfil' ? 'text-white bg-purple-900' : 'text-purple-700 bg-purple-50 hover:bg-purple-100'}`}
                 >
-                  👑 Perfil Admin
+                  📊 Resumen Admin
                 </Link>
                 <Link
                   to="/admin"

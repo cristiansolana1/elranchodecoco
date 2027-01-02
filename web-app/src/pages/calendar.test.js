@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generarDiasDelMes, obtenerEstadoVisible, puedeNavegarAlMes } from "./calendar";
+import { generarDiasDelMes, obtenerEstadoVisible, puedeNavegarAlMes } from "./Calendar";
 
 describe("generarDiasDelMes", () => {
   const today = new Date(2026, 5, 10, 12);

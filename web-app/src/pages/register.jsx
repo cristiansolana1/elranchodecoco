@@ -14,7 +14,7 @@ const GoogleIcon = () => (
 const Register = () => {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [step, setStep] = useState(1); // 1: Google Auth, 2: Additional details (Nombre, Apellido, WhatsApp)
+  const [step, setStep] = useState(1);
   const [tempUser, setTempUser] = useState(null);
 
   const [firstName, setFirstName] = useState("");
@@ -36,7 +36,6 @@ const Register = () => {
         return;
       }
 
-      // If user already has profile completed, go straight to calendar
       if (result.profileExists && user?.firstName && user?.lastName && user?.whatsapp) {
         navigate("/calendar");
         return;

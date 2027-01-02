@@ -97,7 +97,7 @@ export function generarDiasDelMes(
   const mes = fechaBase.getMonth();
 
   const primerDia = new Date(año, mes, 1);
-  const diaSemana = (primerDia.getDay() + 6) % 7; // Lunes=0, Dom=6
+  const diaSemana = (primerDia.getDay() + 6) % 7;
 
   const dias = [];
   for (let i = 0; i < diaSemana; i++) {
@@ -211,7 +211,6 @@ const Calendar = ({
     minRentFloorUsd: CONFIG_BASE.minRentFloorUsd
   });
 
-  // Formulario de reserva & presupuesto dinámico
   const [notes, setNotes] = useState("");
   const [presupuestoActual, setPresupuestoActual] = useState(null);
   const [startTime, setStartTime] = useState("09:00");
@@ -426,7 +425,6 @@ const Calendar = ({
     }
   }, [diasMes, focusFechaPendiente]);
 
-  // Actualizar presupuesto al seleccionar fecha
   useEffect(() => {
     if (seleccionado && seleccionado.fechaObj) {
       const inquiriesCount = consultasPeriodo[seleccionado.fecha] || 0;
@@ -569,7 +567,6 @@ const Calendar = ({
 
   return (
     <div className="p-2 sm:p-4 max-w-4xl mx-auto space-y-4">
-      {/* Header opcional */}
       {showHeader && (
         <header className="bg-white p-4 rounded-2xl shadow-xs border border-gray-100">
           <h1 className="text-xl font-bold text-gray-900">Calendario de Disponibilidad</h1>
@@ -580,7 +577,6 @@ const Calendar = ({
       )}
 
       <>
-        {/* Indicador de Urgencia / Alta Ocupación Dinámico */}
         {(() => {
           const validDays = diasMes.filter(d => d !== null);
           const occupiedDays = validDays.filter(d => d.estado === "reservado" || d.estado === "bloqueado");
@@ -608,10 +604,7 @@ const Calendar = ({
           return null;
         })()}
 
-      {/* Navegación de Meses + Ir a Hoy (Optimizado Mobile & Desktop) */}
       <div className="flex flex-col sm:flex-row items-center sm:justify-between bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-gray-100 shadow-sm gap-3">
-
-        {/* Fila 1 en Mobile / Izquierda en Desktop: Mes actual y Botón Hoy */}
         <div className="flex items-center justify-between sm:justify-start gap-3 w-full sm:w-auto">
           <h2 className="text-base font-black text-gray-800 capitalize" aria-live="polite">
             {mesActual.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
@@ -632,7 +625,6 @@ const Calendar = ({
           </div>
         </div>
 
-        {/* Fila 2 en Mobile (Grid de 2 columnas) / Derecha en Desktop (Flex row) */}
         <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
@@ -671,10 +663,9 @@ const Calendar = ({
             </div>
           )}
 
-          {/* Grilla del Calendario */}
           <div role="region" aria-label="Calendario de disponibilidad">
           <p id="calendar-keyboard-help" className="sr-only">
-            Usa las flechas para moverte por los días, Inicio o Fin para ir al inicio o al final de la semana, y Enter para elegir una fecha. Los tonos verdes, amarillos y naranjas muestran fechas disponibles con su precio; el rosa indica fechas reservadas y el gris fechas bloqueadas o sin verificar.
+            Usa las flechas para moverte por los días, Inicio o Fin para ir al inicio o al final de la semana, y Enter para elegir una fecha.
           </p>
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-5">
             <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center font-bold text-xs text-gray-600 mb-3">
@@ -689,7 +680,6 @@ const Calendar = ({
 
             <div className="grid grid-cols-7 gap-1 sm:gap-2" style={{ minHeight: "300px" }}>
               {(() => {
-                // Calcular rangos de precios del mes actual para el mapa de calor relativo (usando saldo sin seña)
                 const validPrices = diasMes.filter(d => d && d.presupuesto).map(d => d.presupuesto.balanceArs);
                 const minPrice = validPrices.length ? Math.min(...validPrices) : 0;
                 const maxPrice = validPrices.length ? Math.max(...validPrices) : 0;
@@ -709,17 +699,16 @@ const Calendar = ({
                     bloqueado: "bg-gray-100 border-gray-300 text-gray-700"
                   }[estadoVisible];
 
-                  // Mapa de calor térmico relativo y dinámico para el mes
                   if (mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible") {
                     const total = diaItem.presupuesto.balanceArs;
                     if (priceRange > 0) {
                       const ratio = (total - minPrice) / priceRange;
                       if (ratio <= 0.33) {
-                        bgClass = "bg-emerald-100 hover:bg-emerald-200 border-emerald-400 text-emerald-950"; // Económico
+                        bgClass = "bg-emerald-100 hover:bg-emerald-200 border-emerald-400 text-emerald-950";
                       } else if (ratio <= 0.66) {
-                        bgClass = "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950"; // Estándar
+                        bgClass = "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950";
                       } else {
-                        bgClass = "bg-orange-100 hover:bg-orange-200 border-orange-300 text-orange-950"; // Pico / Alto
+                        bgClass = "bg-orange-100 hover:bg-orange-200 border-orange-300 text-orange-950";
                       }
                     }
                   }
@@ -773,7 +762,6 @@ const Calendar = ({
                         )}
                       </button>
 
-                      {/* Tooltip flotante en Desktop (Hover Preview) */}
                       {mostrarPrecios && diaItem.presupuesto && estadoVisible === "disponible" && (
                         <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden sm:group-hover:block z-50 w-48 p-2 bg-gray-900/95 backdrop-blur-xs text-white text-xs rounded-xl shadow-2xl pointer-events-none text-center border border-gray-700">
                           <p className="font-bold text-emerald-300 text-sm">{diaItem.presupuesto.balanceArsFormatted}</p>
@@ -791,7 +779,6 @@ const Calendar = ({
           </div>
           </div>
 
-          {/* Panel de fecha bloqueada */}
           {seleccionado && seleccionado.estado === "bloqueado" && (
             <div
               ref={presupuestoRef}
@@ -845,7 +832,6 @@ const Calendar = ({
             </div>
           )}
 
-          {/* Panel de presupuesto y reserva en vivo */}
           {seleccionado && seleccionado.estado !== "bloqueado" && presupuestoActual && (
             <div
               ref={presupuestoRef}
@@ -875,7 +861,6 @@ const Calendar = ({
                 </div>
               </div>
 
-              {/* Selección de Horario (Inicio y Fin) */}
               <div className="bg-purple-50/70 p-4 rounded-xl border border-purple-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wider flex items-center gap-1.5">
@@ -927,7 +912,6 @@ const Calendar = ({
                 )}
               </div>
 
-              {/* Desglose Limpio de Precios (Regla de Oro: Sin porcentajes ni fórmulas) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-100 text-sm">
                 <div>
                   <span className="text-xs text-gray-500 block font-medium">Seña / Depósito de Garantía</span>
@@ -959,7 +943,6 @@ const Calendar = ({
                 </div>
               </div>
 
-              {/* Servicios incluidos y restricciones */}
               <div className="space-y-2 text-xs text-gray-600 bg-purple-50/50 p-4 rounded-xl border border-purple-100">
                 <p className="font-bold text-purple-900">✨ Incluye:</p>
                 <ul className="list-disc list-inside grid grid-cols-1 sm:grid-cols-2 gap-1">
@@ -1109,7 +1092,6 @@ const Calendar = ({
           )}
       </>
 
-      {/* Barra Flotante Fija (Sticky Bottom Bar) para Móviles al Seleccionar Fecha */}
       {seleccionado && seleccionado.estado !== "bloqueado" && presupuestoActual && (
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-purple-200 p-3 px-4 shadow-2xl sm:hidden flex items-center justify-between gap-3">
           <div>

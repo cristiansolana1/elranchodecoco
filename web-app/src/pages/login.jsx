@@ -35,14 +35,13 @@ const Login = () => {
         <p className="text-sm text-gray-500 text-center mb-6">
           Usa tu cuenta de Google para continuar
         </p>
-        
+
         {error && (
           <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4 text-sm font-medium">
             {error}
           </div>
         )}
-        
-        {/* Botón de Google Auth */}
+
         <button
           type="button"
           onClick={handleGoogleLogin}

@@ -1,13 +1,13 @@
 # El Rancho de Coco - Versión Web
 
-Aplicación web responsive para gestionar el alquiler de "El Rancho de Coco".
+Aplicación web responsive optimizada para celulares y escritorio para gestionar el alquiler de "El Rancho de Coco".
 
 ## Tecnologías Utilizadas
 
 - **React 18** con React Router para navegación
 - **Firebase** (Authentication + Firestore) como backend
 - **Vite** como bundler de desarrollo
-- **Material Design** concepts con clases Tailwind-like
+- **Tailwind CSS concepts** para diseño responsive
 
 ## Estructura del Proyecto
 
@@ -15,20 +15,29 @@ Aplicación web responsive para gestionar el alquiler de "El Rancho de Coco".
 web-app/
 ├── package.json          # Dependencias y scripts
 ├── index.html           # Punto de entrada HTML
-├── vite.config.js       # Configuración de Vite (se genera al instalar)
+├── vite.config.js       # Configuración de Vite
 ├── src/
 │   ├── main.jsx         # Renderizado de React
 │   ├── App.jsx          # Componente raíz con routing
 │   ├── index.css        # Estilos personalizados
+│   ├── utils/           # Utilidades centralizadas (formatos, fechas)
+│   │   ├── formatters.js
+│   │   └── dateUtils.js
 │   ├── services/
 │   │   └── firebase.js  # Configuración e integración Firebase
 │   ├── components/
-│   │   └── Layout.jsx   # Navbar + sidebar + outlet
+│   │   ├── Layout.jsx   # Navbar + sidebar + outlet
+│   │   └── profile/     # Componentes de perfil reutilizables
+│   │       ├── UserProfileCard.jsx
+│   │       └── EditProfileModal.jsx
 │   └── pages/
-│       ├── login.jsx    # Pantalla de login/registro
-│       ├── register.jsx # Registro de nuevos usuarios
-│       ├── calendar.jsx # Calendario principal (cliente)
-│       └── admin.jsx    # Panel de administración
+│       ├── Login.jsx            # Pantalla de login
+│       ├── Register.jsx         # Registro de nuevos usuarios
+│       ├── Calendar.jsx         # Calendario principal (cliente)
+│       ├── MyBookings.jsx       # Mis reservas y perfil con pestañas (Tabs)
+│       ├── AdminDashboard.jsx   # Resumen y analítica financiera global
+│       ├── AdminManagement.jsx  # Gestión y asignación de reservas
+│       └── AdminSettings.jsx    # Ajustes, tarifas y cotización de dólar
 └── README.md            # Esta documentación
 ```
 
@@ -41,29 +50,25 @@ web-app/
 
 ### 2. Calendar (Calendario - Cliente)
 - Visita `/calendar` después de login
-- Calendario mensual interactivo con marcadores:
-  - 🟢 **Disponible**: Puedo reservar
-  - 🟡 **Pendiente**: Reserva esperando admin
-  - 🔴 **Reservado/Bloqueado**: No disponible
-- Al hacer clic en fecha disponible → formulario de reserva
-- Estado "PENDIENTE" hasta que admin apruebe
+- Calendario mensual interactivo con marcadores de disponibilidad y precios en tiempo real.
+- Al hacer clic en fecha disponible → formulario de presupuesto y reserva.
 
-### 3. Admin (Panel Administración)
-- Acceso en `/admin` solo para admin@elranchodecoco.com
-- Ver todas las reservas (todas las fechas)
-- Bloquear/liberar fechas manualmente
-- Ver detalles de reservas individuales
+### 3. Mis Reservas y Perfil Cliente (`/mis-reservas`)
+- **Navegación por Pestañas (Tabs):** Alterna fluidamente entre *Próximas reservas* e *Historial* optimizado para celulares.
+- **Acciones Rápidas Directas:** Cada tarjeta de reserva incluye botones de acceso directo para consultar por WhatsApp con mensaje precargado y ver desgloses de pagos/saldos.
+- **Edición de Perfil:** Modal estilo *Bottom Sheet* para actualizar nombre, apellido y número de WhatsApp.
+
+### 4. Admin (Panel Administración)
+- **Dashboard Financiero (`/admin/dashboard`):** Estadísticas globales e ingresos netos.
+- **Panel de Reservas (`/admin`):** Creación, confirmación, cancelación y registro de pagos / devoluciones de seña.
+- **Ajustes (`/admin/ajustes`):** Matriz de precios USD/ARS y sincronización con DolarAPI.
 
 ## Configuración Firebase
 
 1. Crear proyecto en [console.firebase.google.com](https://console.firebase.google.com) y registrar una app Web.
 2. Habilitar Authentication > Sign-in method > Google y agregar el dominio de la app en Authorized domains.
 3. Crear una base de Firestore y publicar las reglas de `../firestore.rules`.
-4. Copiar `web-app/.env.example` a `web-app/.env` y completar las seis variables con los valores individuales de la configuración de la app Web. Usa `VARIABLE=valor`, sin comillas, comas ni el objeto `firebaseConfig` completo. No pegues estos valores en el código fuente.
-5. Reiniciar Vite después de cambiar `.env`. Sin configuración, la app usa el modo demo local; con configuración, los errores de Firebase se muestran y no se sustituyen por datos locales.
-6. Las reglas Firestore están optimizadas para:
-   - Clientes: solo pueden crear/leer sus propias reservas
-   - Admin: puede aprobar, bloquear, editar configuración
+4. Copiar `web-app/.env.example` a `web-app/.env` y completar las variables de configuración.
 
 ## Scripts Disponibles
 
@@ -77,40 +82,6 @@ npm run dev
 # Construir para producción
 npm run build
 
-# Previsualizar build
-npm run preview
+# Ejecutar pruebas unitarias
+npm test -- --run
 ```
-
-## Despliegue
-
-### Vercel (recomendado)
-```bash
-npm install -g vercel
-vercel
-vercel --prod
-```
-
-### Netlify
-1. Conectar repositorio GitHub
-2. Configurar: Build command: `npm run build`, Publish directory: `dist`
-3. Desplegar
-
-### Firebase Hosting
-```bash
-npm install -g firebase-tools
-firebase init
-firebase deploy
-```
-
-## Personalización
-
-- **Colores**: Modificar variables CSS en `src/index.css`
-- **Fechas**: Formatos en `new Date()` y `toLocaleDateString()`
-- **Propiedades**: Agregar campos en `PropertyConfig` y `PropertyConfig`
-- **Reservas**: Extender `createReserva` con más campos (fecha fin, observaciones, etc.)
-
-## Modo Desarrollo vs Produccíon
-
-- **Dev**: `npm run dev` - Hot Module Replacement, localhost:5173
-- **Build**: `npm run build` - Genera `dist/` optimizado
-- **Analyze**: `npm run build ----mode=analyze` para ver tamaño de bundles

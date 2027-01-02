@@ -18,13 +18,11 @@ const AdminSettings = () => {
   const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
   const [calendarUrl, setCalendarUrl] = useState(`https://calendar.google.com/calendar/embed?src=${encodeURIComponent(GOOGLE_CALENDAR_ID)}`);
 
-  // Estados para Dólar y Promedio
   const [tasaOficial, setTasaOficial] = useState("");
   const [tasaBlue, setTasaBlue] = useState("");
   const [promedioCalculado, setPromedioCalculado] = useState("");
   const [ultimaActualizacion, setUltimaActualizacion] = useState("");
 
-  // Estados para Reglas de Negocio / Precios Base
   const [baseRentUsd, setBaseRentUsd] = useState(CONFIG_BASE.baseRentUsd);
   const [cleaningFeeUsd, setCleaningFeeUsd] = useState(CONFIG_BASE.cleaningFeeUsd);
   const [depositRegularArs, setDepositRegularArs] = useState(CONFIG_BASE.depositRegularArs);
@@ -48,7 +46,6 @@ const AdminSettings = () => {
 
     let active = true;
 
-    // Cargar WhatsApp
     obtenerNumeroWhatsApp()
       .then((number) => {
         if (active && number) setWhatsappNumber(number);
@@ -72,7 +69,6 @@ const AdminSettings = () => {
         if (active) setLoadingCalendarUrl(false);
       });
 
-    // Cargar Configuración de Dólar
     obtenerConfigDolar()
       .then((config) => {
         if (active && config) {
@@ -89,7 +85,6 @@ const AdminSettings = () => {
         if (active) setLoadingDollar(false);
       });
 
-    // Cargar Configuración de Precios y Reglas de Negocio
     obtenerConfiguracionNegocio()
       .then((pricing) => {
         if (active && pricing) {
@@ -150,7 +145,6 @@ const AdminSettings = () => {
     }
   };
 
-  // Función para consultar DolarAPI automáticamente
   const handleFetchDolarAPI = async () => {
     setFetchingApi(true);
     setMessage("");
@@ -177,7 +171,7 @@ const AdminSettings = () => {
       const fechaActual = new Date().toLocaleString("es-AR", { hour12: false, timeZone: "America/Argentina/Jujuy" });
       setUltimaActualizacion(fechaActual);
 
-      setMessage("Cotización obtenida y promedio calculated exitosamente desde DolarAPI.");
+      setMessage("Cotización obtenida y promedio calculado exitosamente desde DolarAPI.");
     } catch (error) {
       setMessage("Error al obtener cotización automática: " + error.message);
     } finally {
@@ -262,7 +256,6 @@ const AdminSettings = () => {
         </div>
       )}
 
-      {/* Sección Cotización y Promedio del Dólar */}
       <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
           <div>
@@ -375,7 +368,6 @@ const AdminSettings = () => {
         </form>
       </section>
 
-      {/* Sección Parámetros Base y Matriz de Precios */}
       <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
         <h2 className="text-lg font-bold text-gray-800 mb-1">Parámetros Base y Reglas de Precios</h2>
         <p className="text-sm text-gray-500 mb-4">
@@ -457,7 +449,6 @@ const AdminSettings = () => {
         </form>
       </section>
 
-      {/* Sección WhatsApp */}
       <section className="bg-white p-5 rounded-xl shadow border border-gray-200">
         <h2 className="text-lg font-bold text-gray-800 mb-1">Contacto por WhatsApp</h2>
         <p className="text-sm text-gray-500 mb-4">

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./services/authContext";
 import Layout from "./components/Layout";
 
@@ -21,14 +21,14 @@ function lazyRetry(importFn) {
   });
 }
 
-const Login = lazyRetry(() => import("./pages/login"));
-const Register = lazyRetry(() => import("./pages/register"));
+const Login = lazyRetry(() => import("./pages/Login"));
+const Register = lazyRetry(() => import("./pages/Register"));
 const Home = lazyRetry(() => import("./pages/Home"));
-const Calendar = lazyRetry(() => import("./pages/calendar"));
+const Calendar = lazyRetry(() => import("./pages/Calendar"));
 const MyBookings = lazyRetry(() => import("./pages/MyBookings"));
-const Admin = lazyRetry(() => import("./pages/admin"));
-const AdminSettings = lazyRetry(() => import("./pages/adminSettings"));
-const AdminProfile = lazyRetry(() => import("./pages/AdminProfile"));
+const AdminManagement = lazyRetry(() => import("./pages/AdminManagement"));
+const AdminSettings = lazyRetry(() => import("./pages/AdminSettings"));
+const AdminDashboard = lazyRetry(() => import("./pages/AdminDashboard"));
 
 function App() {
   return (
@@ -41,8 +41,9 @@ function App() {
               <Route path="/register" element={<Register />} />
               <Route path="/calendar" element={<Calendar />} />
               <Route path="/mis-reservas" element={<MyBookings />} />
-              <Route path="/admin" element={<Admin />} />
-              <Route path="/admin/perfil" element={<AdminProfile />} />
+              <Route path="/admin" element={<AdminManagement />} />
+              <Route path="/admin/dashboard" element={<AdminDashboard />} />
+              <Route path="/admin/perfil" element={<Navigate to="/admin/dashboard" replace />} />
               <Route path="/admin/ajustes" element={<AdminSettings />} />
               <Route path="/" element={<Home />} />
             </Route>
