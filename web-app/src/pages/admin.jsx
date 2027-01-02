@@ -23,6 +23,27 @@ const obtenerFechaLocal = (date) =>
 const RESERVAS_POR_PAGINA = 20;
 
 const formatearImporte = (value) => `$${Number(value || 0).toLocaleString("es-AR")}`;
+
+const formatearFechaAdmin = (date) => {
+  if (!date || Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "America/Argentina/Jujuy"
+  });
+};
+
+const formatearHoraAdmin = (date) => {
+  if (!date || Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("es-AR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Argentina/Jujuy"
+  });
+};
+
 const obtenerNombreCliente = (cliente) =>
   `${cliente.firstName || ""} ${cliente.lastName || ""}`.trim() || cliente.id;
 
@@ -808,10 +829,10 @@ const Admin = () => {
                           {res.clientWhatsapp && <span className="block text-xs text-gray-500">{res.clientWhatsapp}</span>}
                         </td>
                         <td className="p-3">
-                          {Number.isNaN(startDate.getTime()) ? "—" : startDate.toLocaleString("es-AR")}
+                          {Number.isNaN(startDate.getTime()) ? "—" : `${formatearFechaAdmin(startDate)} ${formatearHoraAdmin(startDate)} hs`}
                         </td>
                         <td className="p-3">
-                          {Number.isNaN(endDate.getTime()) ? "—" : endDate.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}
+                          {Number.isNaN(endDate.getTime()) ? "—" : `${formatearHoraAdmin(endDate)} hs`}
                         </td>
                         <td className="p-3">{res.numPeople || "—"}</td>
                         <td className="p-3">{formatearImporte(res.totalArs)}</td>

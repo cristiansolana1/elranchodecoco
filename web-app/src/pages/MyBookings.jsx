@@ -54,6 +54,7 @@ const formatearHora = (value) => {
     : date.toLocaleTimeString("es-AR", {
       hour: "2-digit",
       minute: "2-digit",
+      hour12: false,
       timeZone: "America/Argentina/Jujuy"
     });
 };

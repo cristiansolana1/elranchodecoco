@@ -20,7 +20,8 @@ async function runDollarCron() {
       : 0;
 
     const fechaFormateada = new Date().toLocaleString("es-AR", {
-      timeZone: "America/Argentina/Jujuy"
+      timeZone: "America/Argentina/Jujuy",
+      hour12: false
     });
 
     console.log(`📊 Dólar Oficial: $${oficial} ARS`);

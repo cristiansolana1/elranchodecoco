@@ -174,10 +174,10 @@ const AdminSettings = () => {
       const promedioRedondeado = Number(promedio.toFixed(2));
       setPromedioCalculado(promedioRedondeado);
 
-      const fechaActual = new Date().toLocaleString();
+      const fechaActual = new Date().toLocaleString("es-AR", { hour12: false, timeZone: "America/Argentina/Jujuy" });
       setUltimaActualizacion(fechaActual);
 
-      setMessage("Cotización obtenida y promedio calculado exitosamente desde DolarAPI.");
+      setMessage("Cotización obtenida y promedio calculated exitosamente desde DolarAPI.");
     } catch (error) {
       setMessage("Error al obtener cotización automática: " + error.message);
     } finally {
@@ -193,7 +193,7 @@ const AdminSettings = () => {
         tasaOficial: Number(tasaOficial) || 0,
         tasaBlue: Number(tasaBlue) || 0,
         promedioCalculado: Number(promedioCalculado) || 0,
-        ultimaActualizacion: ultimaActualizacion || new Date().toLocaleString()
+        ultimaActualizacion: ultimaActualizacion || new Date().toLocaleString("es-AR", { hour12: false, timeZone: "America/Argentina/Jujuy" })
       };
       await guardarConfigDolar(payload);
       setMessage("Configuración del dólar guardada correctamente.");
