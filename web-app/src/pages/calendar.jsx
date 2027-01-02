@@ -226,13 +226,32 @@ const Calendar = ({
   const [reservas, setReservas] = useState([]);
   const [fechasBloqueadas, setFechasBloqueadas] = useState([]);
   const [whatsappNumber, setWhatsappNumber] = useState(CONFIG_BASE.whatsappNumber);
-  const [bnaRate, setBnaRate] = useState(CONFIG_BASE.bnaDollarRate);
-  const [pricingConfig, setPricingConfig] = useState({
-    baseRentUsd: CONFIG_BASE.baseRentUsd,
-    cleaningFeeUsd: CONFIG_BASE.cleaningFeeUsd,
-    depositRegularArs: CONFIG_BASE.depositRegularArs,
-    depositFiestasArs: CONFIG_BASE.depositFiestasArs,
-    minRentFloorUsd: CONFIG_BASE.minRentFloorUsd
+  const [bnaRate, setBnaRate] = useState(() => {
+    try {
+      const cached = localStorage.getItem("rancho_config_cache_dollar");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed?.value?.promedioCalculado) return parsed.value.promedioCalculado;
+      }
+    } catch {}
+    return CONFIG_BASE.bnaDollarRate;
+  });
+
+  const [pricingConfig, setPricingConfig] = useState(() => {
+    try {
+      const cached = localStorage.getItem("rancho_config_cache_pricing");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed?.value) return { ...CONFIG_BASE, ...parsed.value };
+      }
+    } catch {}
+    return {
+      baseRentUsd: CONFIG_BASE.baseRentUsd,
+      cleaningFeeUsd: CONFIG_BASE.cleaningFeeUsd,
+      depositRegularArs: CONFIG_BASE.depositRegularArs,
+      depositFiestasArs: CONFIG_BASE.depositFiestasArs,
+      minRentFloorUsd: CONFIG_BASE.minRentFloorUsd
+    };
   });
 
   const [notes, setNotes] = useState("");
@@ -332,7 +351,8 @@ const Calendar = ({
     const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
     const cacheKey = `${startDateKey}:${endDateKey}:${isAdmin ? "admin" : user?.uid || "public"}`;
     const cached = availabilityCache.current.get(cacheKey);
-    if (!force && cached && Date.now() - cached.timestamp < 60 * 1000) {
+    const AVAILABILITY_CACHE_MS = 15 * 60 * 1000; // Caché de 15 minutos para la disponibilidad del mes
+    if (!force && cached && Date.now() - cached.timestamp < AVAILABILITY_CACHE_MS) {
       setFechasBloqueadas(cached.fechasBloqueadas);
       setReservas(cached.reservas);
       setConsultasPeriodo(cached.consultasPeriodo);

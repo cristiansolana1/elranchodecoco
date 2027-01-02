@@ -55,7 +55,7 @@ if (isFirebaseConfigured) {
 export const auth = authInstance;
 export const db = dbInstance;
 
-const PROPERTY_CONFIG_CACHE_MS = 60 * 1000;
+const PROPERTY_CONFIG_CACHE_MS = 24 * 60 * 60 * 1000; // Caché diario (24hs)
 const propertyConfigCache = new Map();
 const profileRequests = new Map();
 const CLIENT_SEARCH_INDEX_VERSION = 1;
@@ -71,12 +71,30 @@ const obtenerDocumentoConfig = async (configId) => {
   if (cached?.pending) return cached.pending;
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
+  // Intentar leer de localStorage (caché diario persistente entre recargas)
+  try {
+    const localItem = localStorage.getItem(`rancho_config_cache_${configId}`);
+    if (localItem) {
+      const parsed = JSON.parse(localItem);
+      if (parsed && parsed.expiresAt > Date.now() && parsed.value) {
+        propertyConfigCache.set(configId, { value: parsed.value, expiresAt: parsed.expiresAt });
+        return parsed.value;
+      }
+    }
+  } catch {
+    // Ignorar errores de almacenamiento local
+  }
+
   const entry = { pending: null, expiresAt: 0 };
   const pending = getDoc(doc(db, "propertyConfig", configId))
     .then((snapshot) => snapshot.exists() ? snapshot.data() : null)
     .then((value) => {
       if (propertyConfigCache.get(configId) === entry) {
-        propertyConfigCache.set(configId, { value, expiresAt: Date.now() + PROPERTY_CONFIG_CACHE_MS });
+        const expiresAt = Date.now() + PROPERTY_CONFIG_CACHE_MS;
+        propertyConfigCache.set(configId, { value, expiresAt });
+        try {
+          localStorage.setItem(`rancho_config_cache_${configId}`, JSON.stringify({ value, expiresAt }));
+        } catch {}
       }
       return value;
     })
@@ -90,7 +108,12 @@ const obtenerDocumentoConfig = async (configId) => {
   return pending;
 };
 
-const invalidarDocumentoConfig = (configId) => propertyConfigCache.delete(configId);
+const invalidarDocumentoConfig = (configId) => {
+  propertyConfigCache.delete(configId);
+  try {
+    localStorage.removeItem(`rancho_config_cache_${configId}`);
+  } catch {}
+};
 
 const obtenerClaveFecha = (timestamp) => {
   const date = new Date(timestamp);
@@ -934,7 +957,20 @@ export const obtenerConsultasFecha = async (dateKey) => {
   }
 };
 
+const CONSULTAS_CACHE_MS = 24 * 60 * 60 * 1000; // Caché diario (24hs) para consultas de demanda
+
 export const obtenerConsultasPeriodo = async (startDateKey, endDateKey) => {
+  const cacheKey = `rancho_inquiries_cache_${startDateKey}_${endDateKey}`;
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed && parsed.expiresAt > Date.now() && parsed.result) {
+        return parsed.result;
+      }
+    }
+  } catch {}
+
   if (db) {
     const q = query(
       collection(db, "inquiries"),
@@ -949,6 +985,9 @@ export const obtenerConsultasPeriodo = async (startDateKey, endDateKey) => {
         result[data.date] = Number(data.count || 0);
       }
     });
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify({ result, expiresAt: Date.now() + CONSULTAS_CACHE_MS }));
+    } catch {}
     return result;
   }
   const inquiries = JSON.parse(localStorage.getItem("rancho_mock_inquiries") || "{}");
