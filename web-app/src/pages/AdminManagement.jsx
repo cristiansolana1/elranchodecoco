@@ -81,9 +81,9 @@ const AdminManagement = () => {
     startTime: "09:00",
     endTime: "15:00",
     totalArs: "",
-    numPeople: "",
     notes: ""
   }));
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [expandedBookingId, setExpandedBookingId] = useState(null);
   const [pagosPorReserva, setPagosPorReserva] = useState({});
   const [cargandoPagosReserva, setCargandoPagosReserva] = useState(null);
@@ -277,7 +277,6 @@ const AdminManagement = () => {
         dateKey: nuevaReserva.date,
         startDate: startDate.getTime(),
         endDate: endDate.getTime(),
-        ...(nuevaReserva.numPeople ? { numPeople: Number(nuevaReserva.numPeople) } : {}),
         totalArs: importe,
         notes: nuevaReserva.notes.trim(),
         status: "CONFIRMADA",
@@ -293,9 +292,9 @@ const AdminManagement = () => {
         ...current,
         userId: "",
         totalArs: "",
-        numPeople: "",
         notes: ""
       }));
+      setIsModalOpen(false);
       await cargarPaginaReservas(null, 1, filtrosAplicados);
     } catch (err) {
       console.error("Error al crear reserva:", err);
@@ -477,8 +476,15 @@ const AdminManagement = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Panel de Administración</h1>
           <p className="text-sm text-gray-500">Gestión global de reservas</p>
-
         </div>
+        <button
+          type="button"
+          onClick={() => setIsModalOpen(true)}
+          className="px-4 py-2 bg-purple-700 text-white font-bold text-sm rounded-xl hover:bg-purple-800 transition-colors shadow-sm flex items-center gap-1.5 self-start md:self-auto"
+        >
+          <span>➕</span>
+          <span>Nueva Reserva</span>
+        </button>
       </header>
 
       {mensaje && (
@@ -487,167 +493,183 @@ const AdminManagement = () => {
         </div>
       )}
 
-      <section className="bg-white p-5 rounded-xl shadow border border-gray-200 space-y-4">
-        <div>
-          <h2 className="text-lg font-bold text-gray-800">Cargar y asignar reserva</h2>
-          <p className="text-xs text-gray-500 mt-1">
-            La reserva quedará vinculada a la cuenta del cliente y visible en sus próximas reservas.
-          </p>
-        </div>
-
-        <form onSubmit={handleCrearReserva} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Cliente</span>
-            <div className="relative">
-              <input
-                type="search"
-                required
-                autoComplete="off"
-                value={clienteSeleccionado
-                  ? `${obtenerNombreCliente(clienteSeleccionado)}${clienteSeleccionado.whatsapp ? ` · ${clienteSeleccionado.whatsapp}` : ""}`
-                  : busquedaCliente}
-                onChange={(event) => {
-                  setBusquedaCliente(event.target.value);
-                  setClienteSeleccionado(null);
-                  setClientesEncontrados([]);
-                  setBuscandoClientes(event.target.value.trim().length >= 3);
-                  setNuevaReserva((current) => ({ ...current, userId: "" }));
-                }}
-                placeholder="Buscar por nombre o teléfono"
-                aria-label="Buscar cliente por nombre o teléfono"
-                aria-autocomplete="list"
-                aria-expanded={!clienteSeleccionado && clientesEncontrados.length > 0}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-              />
-              {!clienteSeleccionado && clientesEncontrados.length > 0 && (
-                <ul
-                  role="listbox"
-                  className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
-                >
-                  {clientesEncontrados.map((cliente) => (
-                    <li key={cliente.id} role="option" aria-selected="false">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setClienteSeleccionado(cliente);
-                          setNuevaReserva((current) => ({ ...current, userId: cliente.id }));
-                          setClientesEncontrados([]);
-                          setErrorBusquedaCliente("");
-                        }}
-                        className="w-full px-3 py-2 text-left text-sm hover:bg-purple-50"
-                      >
-                        <span className="block font-semibold text-gray-800">{obtenerNombreCliente(cliente)}</span>
-                        {cliente.whatsapp && <span className="block text-xs text-gray-500">{cliente.whatsapp}</span>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-2xl shadow-xl border border-gray-100 max-w-2xl w-full space-y-4 relative my-8">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Cargar y asignar reserva</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  La reserva quedará vinculada a la cuenta del cliente y visible en sus próximas reservas (Formato 24hs).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 flex items-center justify-center font-bold text-sm"
+              >
+                ✕
+              </button>
             </div>
-            {clienteSeleccionado && (
-              <span className="block text-xs text-emerald-700">
-                Cliente seleccionado: {obtenerNombreCliente(clienteSeleccionado)}
-              </span>
-            )}
-            {buscandoClientes && (
-              <span role="status" className="block text-xs text-purple-700">Buscando clientes...</span>
-            )}
-            {errorBusquedaCliente && (
-              <span role="alert" className="block text-xs text-rose-700">{errorBusquedaCliente}</span>
-            )}
-            {!clienteSeleccionado && busquedaCliente.trim().length > 0 && busquedaCliente.trim().length < 3 && (
-              <span className="block text-xs text-gray-500">Escribe al menos 3 caracteres para buscar.</span>
-            )}
-            {!clienteSeleccionado
-              && !buscandoClientes
-              && !errorBusquedaCliente
-              && busquedaCliente.trim().length >= 3
-              && clientesEncontrados.length === 0 && (
-                <span className="block text-xs text-gray-500">No se encontraron clientes.</span>
-              )}
-          </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Fecha</span>
-            <input
-              type="date"
-              required
-              min={obtenerFechaLocal(new Date())}
-              value={nuevaReserva.date}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, date: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+            <form onSubmit={handleCrearReserva} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-semibold text-gray-700 space-y-1 sm:col-span-2">
+                <span>Cliente</span>
+                <div className="relative">
+                  <input
+                    type="search"
+                    required
+                    autoComplete="off"
+                    value={clienteSeleccionado
+                      ? `${obtenerNombreCliente(clienteSeleccionado)}${clienteSeleccionado.whatsapp ? ` · ${clienteSeleccionado.whatsapp}` : ""}`
+                      : busquedaCliente}
+                    onChange={(event) => {
+                      setBusquedaCliente(event.target.value);
+                      setClienteSeleccionado(null);
+                      setClientesEncontrados([]);
+                      setBuscandoClientes(event.target.value.trim().length >= 3);
+                      setNuevaReserva((current) => ({ ...current, userId: "" }));
+                    }}
+                    placeholder="Buscar por nombre o teléfono"
+                    aria-label="Buscar cliente por nombre o teléfono"
+                    aria-autocomplete="list"
+                    aria-expanded={!clienteSeleccionado && clientesEncontrados.length > 0}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                  {!clienteSeleccionado && clientesEncontrados.length > 0 && (
+                    <ul
+                      role="listbox"
+                      className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+                    >
+                      {clientesEncontrados.map((cliente) => (
+                        <li key={cliente.id} role="option" aria-selected="false">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClienteSeleccionado(cliente);
+                              setNuevaReserva((current) => ({ ...current, userId: cliente.id }));
+                              setClientesEncontrados([]);
+                              setErrorBusquedaCliente("");
+                            }}
+                            className="w-full px-3 py-2 text-left text-sm hover:bg-purple-50"
+                          >
+                            <span className="block font-semibold text-gray-800">{obtenerNombreCliente(cliente)}</span>
+                            {cliente.whatsapp && <span className="block text-xs text-gray-500">{cliente.whatsapp}</span>}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                {clienteSeleccionado && (
+                  <span className="block text-xs text-emerald-700">
+                    Cliente seleccionado: {obtenerNombreCliente(clienteSeleccionado)}
+                  </span>
+                )}
+                {buscandoClientes && (
+                  <span role="status" className="block text-xs text-purple-700">Buscando clientes...</span>
+                )}
+                {errorBusquedaCliente && (
+                  <span role="alert" className="block text-xs text-rose-700">{errorBusquedaCliente}</span>
+                )}
+                {!clienteSeleccionado && busquedaCliente.trim().length > 0 && busquedaCliente.trim().length < 3 && (
+                  <span className="block text-xs text-gray-500">Escribe al menos 3 caracteres para buscar.</span>
+                )}
+                {!clienteSeleccionado
+                  && !buscandoClientes
+                  && !errorBusquedaCliente
+                  && busquedaCliente.trim().length >= 3
+                  && clientesEncontrados.length === 0 && (
+                    <span className="block text-xs text-gray-500">No se encontraron clientes.</span>
+                  )}
+              </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Hora de inicio</span>
-            <input
-              type="time"
-              required
-              min="09:00"
-              max="15:00"
-              step="3600"
-              value={nuevaReserva.startTime}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, startTime: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+              <label className="text-xs font-semibold text-gray-700 space-y-1">
+                <span>Fecha</span>
+                <input
+                  type="date"
+                  required
+                  min={obtenerFechaLocal(new Date())}
+                  value={nuevaReserva.date}
+                  onChange={(event) => setNuevaReserva((current) => ({ ...current, date: event.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Hora de fin (mínimo 6 horas)</span>
-            <input
-              type="time"
-              required
-              min={nuevaReserva.startTime
-                ? `${String(Number(nuevaReserva.startTime.slice(0, 2)) + 6).padStart(2, "0")}:${nuevaReserva.startTime.slice(3, 5)}`
-                : "15:00"}
-              max="21:00"
-              step="3600"
-              value={nuevaReserva.endTime}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, endTime: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+              <label className="text-xs font-semibold text-gray-700 space-y-1">
+                <span>Total acordado (ARS)</span>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="1"
+                  value={nuevaReserva.totalArs}
+                  onChange={(event) => setNuevaReserva((current) => ({ ...current, totalArs: event.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Total acordado por toda la duración (ARS)</span>
-            <input
-              type="number"
-              required
-              min="1"
-              step="1"
-              value={nuevaReserva.totalArs}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, totalArs: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+              <label className="text-xs font-semibold text-gray-700 space-y-1">
+                <span>Hora inicio (24hs: 09:00 - 15:00)</span>
+                <input
+                  type="time"
+                  required
+                  min="09:00"
+                  max="15:00"
+                  step="3600"
+                  value={nuevaReserva.startTime}
+                  onChange={(event) => setNuevaReserva((current) => ({ ...current, startTime: event.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1">
-            <span>Cantidad de personas (opcional)</span>
-            <input
-              type="number"
-              min="1"
-              max="25"
-              value={nuevaReserva.numPeople}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, numPeople: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+              <label className="text-xs font-semibold text-gray-700 space-y-1">
+                <span>Hora fin (24hs, mín. 6hs)</span>
+                <input
+                  type="time"
+                  required
+                  min={nuevaReserva.startTime
+                    ? `${String(Number(nuevaReserva.startTime.slice(0, 2)) + 6).padStart(2, "0")}:${nuevaReserva.startTime.slice(3, 5)}`
+                    : "15:00"}
+                  max="21:00"
+                  step="3600"
+                  value={nuevaReserva.endTime}
+                  onChange={(event) => setNuevaReserva((current) => ({ ...current, endTime: event.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
 
-          <label className="text-xs font-semibold text-gray-700 space-y-1 sm:col-span-2 lg:col-span-3">
-            <span>Detalle para la reserva (opcional)</span>
-            <textarea
-              rows={2}
-              maxLength={500}
-              value={nuevaReserva.notes}
-              onChange={(event) => setNuevaReserva((current) => ({ ...current, notes: event.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </label>
+              <label className="text-xs font-semibold text-gray-700 space-y-1 sm:col-span-2">
+                <span>Detalle para la reserva (opcional)</span>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={nuevaReserva.notes}
+                  onChange={(event) => setNuevaReserva((current) => ({ ...current, notes: event.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
 
-          <div className="sm:col-span-2 lg:col-span-3">
-            <button
-              type="submit"
+              <div className="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="px-4 py-2 bg-purple-700 text-white rounded-lg text-sm font-bold hover:bg-purple-800 disabled:opacity-50"
+                >
+                  {loading ? "Guardando..." : "Crear y asignar reserva"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
               disabled={loading}
               className="px-4 py-2 bg-purple-700 text-white rounded-lg text-sm font-bold hover:bg-purple-800 disabled:opacity-50"
             >
