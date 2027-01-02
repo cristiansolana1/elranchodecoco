@@ -920,7 +920,7 @@ const Calendar = ({
                     <span className="font-bold text-purple-900">Total + Seña: {formatARS(grandTotalArs)}</span>
                   </div>
                 )}
-                {presupuestoActual.inquiryIncreasePercent > 0 && (
+                {presupuestoActual.inquiriesCount > 10 && (
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center font-medium">
                     <span>🔥 Ajuste por alta demanda ({presupuestoActual.inquiriesCount} consultas previas en esta fecha)</span>
                   </div>
