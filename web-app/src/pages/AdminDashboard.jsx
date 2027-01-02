@@ -26,7 +26,11 @@ const AdminDashboard = () => {
 
     const cargarDatosAdmin = async () => {
       try {
-        const resultado = await obtenerPaginaReservas({ pageSize: 500 });
+        const resultado = await obtenerPaginaReservas({
+          pageSize: 500,
+          startDateKey: `${selectedYear}-01-01`,
+          endDateKey: `${selectedYear}-12-31`
+        });
         if (active) {
           setReservas(resultado.bookings || []);
         }
@@ -40,7 +44,7 @@ const AdminDashboard = () => {
 
     cargarDatosAdmin();
     return () => { active = false; };
-  }, [isAdmin]);
+  }, [isAdmin, selectedYear]);
 
   const availableYears = React.useMemo(() => {
     const yearsSet = new Set([currentYear]);
