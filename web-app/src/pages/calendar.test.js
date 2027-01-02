@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { generarDiasDelMes, obtenerEstadoVisible, puedeNavegarAlMes } from "./Calendar";
+import {
+  combinarResultadosDisponibilidad,
+  generarDiasDelMes,
+  obtenerEstadoVisible,
+  puedeNavegarAlMes
+} from "./Calendar";
+
+describe("combinarResultadosDisponibilidad", () => {
+  it("retains cached data for failed sources while applying successful results", () => {
+    const cached = {
+      fechasBloqueadas: [{ date: "2026-06-12" }],
+      reservas: [{ id: "cached-booking" }],
+      consultasPeriodo: { "2026-06-12": 2 }
+    };
+    const results = [
+      { status: "fulfilled", value: [{ date: "2026-06-13" }] },
+      { status: "rejected", reason: new Error("Network unavailable") },
+      { status: "fulfilled", value: { "2026-06-13": 3 } }
+    ];
+
+    expect(combinarResultadosDisponibilidad(results, cached)).toEqual({
+      bloqueosPeriodo: [{ date: "2026-06-13" }],
+      reservasPeriodo: [{ id: "cached-booking" }],
+      consultasMap: { "2026-06-13": 3 },
+      failedSources: ["reservas"],
+      availabilityErrors: ["reservas"]
+    });
+  });
+});
 
 describe("generarDiasDelMes", () => {
   const today = new Date(2026, 5, 10, 12);

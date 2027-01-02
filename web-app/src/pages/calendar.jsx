@@ -44,6 +44,30 @@ const obtenerOpcionesHoraFin = (start, permiteHoraExtra = true) => {
 const obtenerClaveFecha = (fecha) =>
   `${fecha.getFullYear()}-${(fecha.getMonth() + 1).toString().padStart(2, "0")}-${fecha.getDate().toString().padStart(2, "0")}`;
 
+export function combinarResultadosDisponibilidad(results, cached = {}) {
+  let reservasPeriodo = cached.reservas || [];
+  let bloqueosPeriodo = cached.fechasBloqueadas || [];
+  let consultasMap = cached.consultasPeriodo || {};
+  const failedSources = [];
+  const availabilityErrors = [];
+  const sources = ["bloqueos", "reservas", "consultas"];
+
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      failedSources.push(sources[index]);
+      if (index < 2) availabilityErrors.push(sources[index]);
+      return;
+    }
+
+    const value = result.value || [];
+    if (index === 0) bloqueosPeriodo = value;
+    if (index === 1) reservasPeriodo = value;
+    if (index === 2) consultasMap = result.value || {};
+  });
+
+  return { reservasPeriodo, bloqueosPeriodo, consultasMap, failedSources, availabilityErrors };
+}
+
 const estadoVisiblePorEstado = {
   disponible: "disponible",
   consultar: "disponible",
@@ -220,7 +244,9 @@ const Calendar = ({
   const [loadingAction, setLoadingAction] = useState(false);
   const [whatsappLoading, setWhatsappLoading] = useState(false);
   const [loadingAvailability, setLoadingAvailability] = useState(true);
+  const [availabilityUsingCache, setAvailabilityUsingCache] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
+  const [pricingError, setPricingError] = useState("");
   const [focusFechaPendiente, setFocusFechaPendiente] = useState(null);
   const dayButtonRefs = useRef(new Map());
   const availabilityRequestId = useRef(0);
@@ -262,21 +288,6 @@ const Calendar = ({
   };
 
   useEffect(() => {
-    let active = true;
-    obtenerNumeroWhatsApp()
-      .then((number) => {
-        if (active && number) setWhatsappNumber(number);
-      })
-      .catch((error) => {
-        console.error("No se pudo cargar el número de WhatsApp:", error);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (authLoading) return undefined;
 
     let active = true;
@@ -316,6 +327,7 @@ const Calendar = ({
     const requestId = ++availabilityRequestId.current;
     setLoadingAvailability(true);
     setAvailabilityError("");
+    setPricingError("");
     const startDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth(), 1));
     const endDateKey = obtenerClaveFecha(new Date(mesActual.getFullYear(), mesActual.getMonth() + 1, 0));
     const cacheKey = `${startDateKey}:${endDateKey}:${isAdmin ? "admin" : user?.uid || "public"}`;
@@ -324,13 +336,15 @@ const Calendar = ({
       setFechasBloqueadas(cached.fechasBloqueadas);
       setReservas(cached.reservas);
       setConsultasPeriodo(cached.consultasPeriodo);
+      setAvailabilityUsingCache(false);
       setLoadingAvailability(false);
       return;
     }
 
-    setFechasBloqueadas([]);
-    setReservas([]);
-    setConsultasPeriodo({});
+    setAvailabilityUsingCache(Boolean(cached));
+    setFechasBloqueadas(cached?.fechasBloqueadas || []);
+    setReservas(cached?.reservas || []);
+    setConsultasPeriodo(cached?.consultasPeriodo || {});
     const results = await Promise.allSettled([
       obtenerFechasBloqueadas(startDateKey, endDateKey),
       user ? obtenerReservasDelPeriodo(startDateKey, endDateKey, isAdmin ? null : user.uid) : Promise.resolve([]),
@@ -338,40 +352,40 @@ const Calendar = ({
     ]);
     if (requestId !== availabilityRequestId.current) return;
 
-    const errors = [];
-
-    let reservasPeriodo = [];
-    let bloqueosPeriodo = [];
-    let consultasMap = {};
-
     results.forEach((result, index) => {
       if (result.status === "rejected") {
         const source = ["bloqueos", "reservas", "consultas"][index];
         console.error(`No se pudo cargar ${source}:`, result.reason);
-        if (index < 2) errors.push(source);
-        return;
       }
-
-      const value = result.value || [];
-      if (index === 0) bloqueosPeriodo = value;
-      if (index === 1) reservasPeriodo = value;
-      if (index === 2) consultasMap = result.value || {};
     });
+
+    const {
+      reservasPeriodo,
+      bloqueosPeriodo,
+      consultasMap,
+      failedSources,
+      availabilityErrors
+    } = combinarResultadosDisponibilidad(results, cached);
 
     setFechasBloqueadas(bloqueosPeriodo);
     setReservas(reservasPeriodo);
     setConsultasPeriodo(consultasMap);
+    setAvailabilityUsingCache(Boolean(cached && failedSources.length > 0));
 
-    const cacheEntry = {
-      timestamp: Date.now(),
-      fechasBloqueadas: bloqueosPeriodo,
-      reservas: reservasPeriodo,
-      consultasPeriodo: consultasMap,
-    };
-    availabilityCache.current.set(cacheKey, cacheEntry);
+    if (failedSources.length === 0) {
+      availabilityCache.current.set(cacheKey, {
+        timestamp: Date.now(),
+        fechasBloqueadas: bloqueosPeriodo,
+        reservas: reservasPeriodo,
+        consultasPeriodo: consultasMap,
+      });
+    }
 
-    if (errors.length > 0) {
+    if (availabilityErrors.length > 0) {
       setAvailabilityError("No pudimos verificar toda la disponibilidad. Actualiza para volver a intentarlo.");
+    }
+    if (failedSources.includes("consultas")) {
+      setPricingError("No pudimos actualizar los ajustes por consultas. Los precios pueden no reflejar las consultas más recientes.");
     }
     setLoadingAvailability(false);
 
@@ -524,20 +538,43 @@ const Calendar = ({
 
   const handleWhatsAppClick = async (presupuesto) => {
     if (!presupuesto || whatsappLoading) return;
+    const whatsappWindow = window.open("about:blank", "_blank");
+    if (!whatsappWindow) {
+      setMensajeStatus("No se pudo abrir WhatsApp. Permite las ventanas emergentes e inténtalo de nuevo.");
+      return;
+    }
+
+    whatsappWindow.opener = null;
     setWhatsappLoading(true);
     try {
-      await registrarConsultaWhatsApp(presupuesto.fechaIso);
-    } catch (err) {
-      console.error("Error al registrar consulta WhatsApp:", err);
+      const [numberResult, inquiryResult] = await Promise.allSettled([
+        obtenerNumeroWhatsApp(),
+        registrarConsultaWhatsApp(presupuesto.fechaIso)
+      ]);
+
+      if (numberResult.status === "rejected") {
+        console.error("No se pudo cargar el número de WhatsApp:", numberResult.reason);
+      }
+      if (inquiryResult.status === "rejected") {
+        console.error("Error al registrar consulta WhatsApp:", inquiryResult.reason);
+      }
+
+      const number = numberResult.status === "fulfilled" && numberResult.value
+        ? numberResult.value
+        : whatsappNumber;
+      if (numberResult.status === "fulfilled" && numberResult.value) {
+        setWhatsappNumber(numberResult.value);
+      }
+
+      const url = generarEnlaceWhatsApp(presupuesto, notes, number, timeOptions);
+      whatsappWindow.location.href = url;
     } finally {
-      const url = generarEnlaceWhatsApp(presupuesto, notes, whatsappNumber, timeOptions);
-      window.open(url, "_blank");
       setWhatsappLoading(false);
     }
   };
 
   const handleToggleBloqueoAdmin = async () => {
-    if (!seleccionado || !isAdmin || seleccionado.reserva) return;
+    if (!seleccionado || !isAdmin || seleccionado.reserva || loadingAvailability || availabilityError) return;
     setLoadingAction(true);
 
     try {
@@ -581,7 +618,7 @@ const Calendar = ({
           const validDays = diasMes.filter(d => d !== null);
           const occupiedDays = validDays.filter(d => d.estado === "reservado" || d.estado === "bloqueado");
           const occupancy = validDays.length > 0 ? (occupiedDays.length / validDays.length) * 100 : 0;
-          if (occupancy >= 40) {
+          if (!loadingAvailability && !availabilityError && occupancy >= 40) {
             return (
               <div className="bg-gradient-to-r from-amber-500 to-orange-600 text-white p-3.5 px-4 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm font-bold animate-fade-in">
                 <div className="flex items-center gap-2.5">
@@ -618,8 +655,8 @@ const Calendar = ({
               Hoy
             </button>
             {loadingAvailability && (
-              <span className="text-[11px] text-purple-600 font-semibold animate-pulse hidden sm:inline-block">
-                Sincronizando...
+              <span role="status" aria-live="polite" className="text-[11px] text-purple-600 font-semibold animate-pulse">
+                {availabilityUsingCache ? "Datos guardados · verificando..." : "Verificando..."}
               </span>
             )}
           </div>
@@ -649,9 +686,13 @@ const Calendar = ({
         </div>
       </div>
 
-          {availabilityError && (
+          {(availabilityError || pricingError) && (
             <div role="alert" className="p-3.5 px-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span>⚠️ {availabilityError} Las fechas sin verificar no se muestran como disponibles.</span>
+              <span>
+                {availabilityError && <>⚠️ {availabilityError} Las fechas sin verificar no se muestran como disponibles.</>}
+                {pricingError && <> {availabilityError ? " " : "⚠️ "}{pricingError}</>}
+                {availabilityUsingCache && " Se conserva la información guardada de la última consulta."}
+              </span>
               <button
                 type="button"
                 onClick={() => cargarDatos(true)}
@@ -811,7 +852,7 @@ const Calendar = ({
                   <div className="flex items-center gap-4 pt-2">
                     <button
                       type="button"
-                      disabled={loadingAction || loadingAvailability}
+                      disabled={loadingAction || loadingAvailability || Boolean(availabilityError)}
                       onClick={handleToggleBloqueoAdmin}
                       className="px-5 py-2.5 rounded-xl text-white font-bold text-sm bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
                     >
@@ -985,7 +1026,7 @@ const Calendar = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={loadingAction || loadingAvailability || seleccionado.estado === "desconocido" || seleccionado.isPast}
+                      disabled={loadingAction || loadingAvailability || Boolean(availabilityError) || seleccionado.estado === "desconocido" || seleccionado.isPast}
                       onClick={handleToggleBloqueoAdmin}
                       className={`px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-colors shadow-sm ${seleccionado.estado === 'bloqueado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                     >

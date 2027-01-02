@@ -39,6 +39,7 @@ import {
   crearReserva,
   obtenerPagosReserva,
   obtenerReservasUsuario,
+  obtenerConsultasPeriodo,
   obtenerUrlGoogleCalendar,
   buscarClientes,
   obtenerPaginaReservas,
@@ -47,6 +48,20 @@ import {
   registrarDevolucionSena,
   registrarPagoReserva
 } from "./firebase";
+
+describe("obtenerConsultasPeriodo", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("rejects invalid local data instead of treating it as an empty result", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => "{"
+    });
+
+    await expect(obtenerConsultasPeriodo("2026-06-01", "2026-06-30")).rejects.toThrow();
+  });
+});
 
 describe("registrarDevolucionSena", () => {
   beforeEach(() => {
