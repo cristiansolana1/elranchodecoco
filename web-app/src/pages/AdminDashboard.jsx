@@ -11,8 +11,6 @@ const AdminDashboard = () => {
   const [reservas, setReservas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(currentYear);
 
@@ -42,7 +40,7 @@ const AdminDashboard = () => {
 
     cargarDatosAdmin();
     return () => { active = false; };
-  }, [isAdmin, refreshKey]);
+  }, [isAdmin]);
 
   const availableYears = React.useMemo(() => {
     const yearsSet = new Set([currentYear]);
@@ -139,14 +137,6 @@ const AdminDashboard = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setRefreshKey((c) => c + 1)}
-            disabled={loading}
-            className="px-4 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold rounded-xl transition-colors"
-          >
-            Actualizar datos
-          </button>
           <button
             type="button"
             onClick={() => descargarArchivoICal(reservas)}
