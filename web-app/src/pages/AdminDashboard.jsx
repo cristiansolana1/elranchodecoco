@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { obtenerPaginaReservas, obtenerPagosReserva } from "../services/firebase";
+import { obtenerPaginaReservas } from "../services/firebase";
+import { descargarArchivoICal } from "../services/googleCalendar";
 import { formatearImporte } from "../utils/formatters";
 import { mesesNombres } from "../utils/dateUtils";
 
 const AdminDashboard = () => {
   const { isAdmin, loading: authLoading } = useAuth();
   const [reservas, setReservas] = useState([]);
-  const [paymentsMap, setPaymentsMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -29,22 +29,8 @@ const AdminDashboard = () => {
     const cargarDatosAdmin = async () => {
       try {
         const resultado = await obtenerPaginaReservas({ pageSize: 500 });
-        const bookings = resultado.bookings || [];
-
         if (active) {
-          setReservas(bookings);
-          const pMap = {};
-          await Promise.all(
-            bookings.map(async (b) => {
-              try {
-                const payments = await obtenerPagosReserva(b.id);
-                pMap[b.id] = payments;
-              } catch (e) {
-                pMap[b.id] = [];
-              }
-            })
-          );
-          if (active) setPaymentsMap(pMap);
+          setReservas(resultado.bookings || []);
         }
       } catch (err) {
         console.error("Error al cargar datos globales para el dashboard de admin:", err);
@@ -90,17 +76,10 @@ const AdminDashboard = () => {
         const paid = Number(b.paidArs || 0);
         totalRecaudado += paid;
 
-        const payments = paymentsMap[b.id] || [];
-        const senaPagada = payments.reduce((sum, p) => {
-          const amt = Number(p.amountArs || 0);
-          const isSena = p.type === "SENA" || p.concept?.toLowerCase().includes("seña") || p.type === "ANTICIPO";
-          if (p.type === "DEVOLUCION_SENA") return sum - amt;
-          return isSena ? sum + amt : sum;
-        }, 0);
-
-        const señaEfectiva = payments.length > 0 && senaPagada > 0
-          ? senaPagada
-          : (paid > 0 ? Math.min(paid, Number(b.totalArs || 0) * 0.3) : 0);
+        const depositTarget = Number(b.depositArs || b.senaArs || 0) || (Number(b.totalArs || 0) * 0.3);
+        const señaEfectiva = typeof b.senaPaidArs === "number"
+          ? b.senaPaidArs
+          : (paid > 0 ? Math.min(paid, depositTarget) : 0);
 
         totalSena += señaEfectiva;
         const sinSena = Math.max(0, paid - señaEfectiva);
@@ -113,7 +92,7 @@ const AdminDashboard = () => {
 
     const ingresosSinSena = Math.max(0, totalRecaudado - totalSena);
     return { cantidadEventos, totalRecaudado, totalSena, ingresosSinSena, desgloseMensual };
-  }, [reservas, paymentsMap, selectedYear]);
+  }, [reservas, selectedYear]);
 
   if (authLoading || loading) {
     return (
@@ -159,7 +138,7 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setRefreshKey((c) => c + 1)}
@@ -167,6 +146,16 @@ const AdminDashboard = () => {
             className="px-4 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 text-xs font-bold rounded-xl transition-colors"
           >
             Actualizar datos
+          </button>
+          <button
+            type="button"
+            onClick={() => descargarArchivoICal(reservas)}
+            disabled={loading || reservas.length === 0}
+            className="px-4 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold rounded-xl transition-colors shadow-2xs flex items-center gap-1.5 disabled:opacity-50"
+            title="Descargar archivo de calendario iCal / .ics para sincronizar con Google Calendar, Apple Calendar o Outlook"
+          >
+            <span>🗓️</span>
+            <span>Exportar iCal (.ics)</span>
           </button>
         </div>
       </header>

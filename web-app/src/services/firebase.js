@@ -605,8 +605,15 @@ export const registrarPagoReserva = async (bookingId, payment) => {
         throw new Error(`El pago supera el saldo disponible de $${balanceArs.toLocaleString("es-AR")}.`);
       }
 
+      const isSena = paymentData.type === "SENA" || paymentData.concept?.toLowerCase().includes("seña") || paymentData.type === "ANTICIPO";
+      const senaPaidArs = Number(booking.senaPaidArs || 0);
+      const newSenaPaidArs = isSena ? senaPaidArs + paymentData.amountArs : senaPaidArs;
+
       transaction.set(paymentRef, paymentData);
-      transaction.update(bookingRef, { paidArs: paidArs + paymentData.amountArs });
+      transaction.update(bookingRef, {
+        paidArs: paidArs + paymentData.amountArs,
+        senaPaidArs: newSenaPaidArs
+      });
     });
     return paymentRef.id;
   }
@@ -669,9 +676,14 @@ export const registrarDevolucionSena = async (bookingId, refund) => {
         throw new Error(`La devolución no puede superar el importe disponible de ${Math.min(refundableArs, paidArs).toLocaleString("es-AR")} ARS.`);
       }
 
+      const senaPaidArs = Number(bookingSnapshot.data().senaPaidArs || 0);
+
       transaction.set(refundRef, refundData);
       transaction.update(originalPaymentRef, { refundedArs: refundedArs + amountArs });
-      transaction.update(bookingRef, { paidArs: paidArs - amountArs });
+      transaction.update(bookingRef, {
+        paidArs: paidArs - amountArs,
+        senaPaidArs: Math.max(0, senaPaidArs - amountArs)
+      });
     });
     return refundRef.id;
   }

@@ -115,3 +115,77 @@ export function crearDetallesReservaGoogle(reserva) {
     ].join("\n")
   };
 }
+
+export function formatFechaICal(dateInput) {
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().replace(/-|:|\.\d\d\d/g, "");
+}
+
+function escaparTextoICal(text) {
+  if (!text) return "";
+  return String(text)
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\n/g, "\\n");
+}
+
+export function generarArchivoICal(reservasInput, options = {}) {
+  const reservas = Array.isArray(reservasInput) ? reservasInput : (reservasInput ? [reservasInput] : []);
+  const {
+    calendarName = "El Rancho de Coco - Reservas",
+    location = "El Rancho de Coco, Libertador General San Martín, Jujuy, Argentina"
+  } = options;
+
+  const nowISO = formatFechaICal(new Date());
+
+  const events = reservas
+    .filter((r) => r && r.startDate && r.endDate)
+    .map((r) => {
+      const { title, details } = crearDetallesReservaGoogle(r);
+      const startISO = formatFechaICal(r.startDate);
+      const endISO = formatFechaICal(r.endDate);
+      const uid = `booking-${r.id || Date.now()}-${startISO}@elranchodecoco.com`;
+      const status = String(r.status || "CONFIRMADA").toUpperCase() === "CANCELADA" ? "CANCELLED" : "CONFIRMED";
+
+      return [
+        "BEGIN:VEVENT",
+        `UID:${uid}`,
+        `DTSTAMP:${nowISO}`,
+        `DTSTART:${startISO}`,
+        `DTEND:${endISO}`,
+        `SUMMARY:${escaparTextoICal(title)}`,
+        `DESCRIPTION:${escaparTextoICal(details)}`,
+        `LOCATION:${escaparTextoICal(location)}`,
+        `STATUS:${status}`,
+        "END:VEVENT"
+      ].join("\r\n");
+    });
+
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//El Rancho de Coco//Sistema de Reservas//ES",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escaparTextoICal(calendarName)}`,
+    "X-WR-TIMEZONE:America/Argentina/Jujuy",
+    ...events,
+    "END:VCALENDAR"
+  ].join("\r\n");
+}
+
+export function descargarArchivoICal(reservas, filename = "el-rancho-de-coco-reservas.ics") {
+  const content = generarArchivoICal(reservas);
+  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+

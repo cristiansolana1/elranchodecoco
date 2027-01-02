@@ -14,7 +14,8 @@ import {
   crearDetallesReservaGoogle,
   extraerIdCalendario,
   GOOGLE_CALENDAR_ID,
-  generarEnlaceGoogleCalendar
+  generarEnlaceGoogleCalendar,
+  descargarArchivoICal
 } from "../services/googleCalendar";
 import { formatearImporte } from "../utils/formatters";
 import { formatearFechaAdmin, formatearHoraAdmin, obtenerFechaLocal } from "../utils/dateUtils";
@@ -479,14 +480,26 @@ const AdminManagement = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Panel de Administración</h1>
           <p className="text-sm text-gray-500">Gestión global de reservas</p>
-          <button
-            type="button"
-            onClick={actualizarPanel}
-            disabled={cargandoDatos}
-            className="mt-3 px-3 py-1.5 border border-purple-200 text-purple-800 rounded hover:bg-purple-50 disabled:opacity-50 text-sm font-medium"
-          >
-            {cargandoDatos ? "Actualizando..." : "Actualizar datos"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={actualizarPanel}
+              disabled={cargandoDatos}
+              className="px-3 py-1.5 border border-purple-200 text-purple-800 rounded hover:bg-purple-50 disabled:opacity-50 text-sm font-medium"
+            >
+              {cargandoDatos ? "Actualizando..." : "Actualizar datos"}
+            </button>
+            <button
+              type="button"
+              onClick={() => descargarArchivoICal(todasLasReservas)}
+              disabled={cargandoDatos || todasLasReservas.length === 0}
+              className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded text-sm font-medium flex items-center gap-1.5 disabled:opacity-50"
+              title="Descargar todas las reservas en formato iCal (.ics) para Google Calendar, Apple Calendar u Outlook"
+            >
+              <span>🗓️</span>
+              <span>Exportar iCal (.ics)</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -850,14 +863,23 @@ const AdminManagement = () => {
                               </button>
                             )}
                             {status === "CONFIRMADA" && (
-                              <button
-                                onClick={() => abrirEnlaceSyncGoogleCalendar(res)}
-                                disabled={!googleCalendarReady || googleCalendarConfigError}
-                                className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                title="Añadir este evento a tu Google Calendar"
-                              >
-                                📅 Google Calendar
-                              </button>
+                              <>
+                                <button
+                                  onClick={() => abrirEnlaceSyncGoogleCalendar(res)}
+                                  disabled={!googleCalendarReady || googleCalendarConfigError}
+                                  className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                  title="Añadir este evento a tu Google Calendar"
+                                >
+                                  📅 Google Calendar
+                                </button>
+                                <button
+                                  onClick={() => descargarArchivoICal(res, `reserva-${res.id}.ics`)}
+                                  className="px-2 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold rounded border border-indigo-200"
+                                  title="Descargar esta reserva en formato iCal (.ics)"
+                                >
+                                  📥 Descargar .ics
+                                </button>
+                              </>
                             )}
                             <button
                               onClick={() => handleTogglePagos(res.id)}

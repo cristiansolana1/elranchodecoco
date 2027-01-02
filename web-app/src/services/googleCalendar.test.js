@@ -3,6 +3,8 @@ import {
   crearDetallesReservaGoogle,
   extraerIdCalendario,
   generarEnlaceGoogleCalendar,
+  generarArchivoICal,
+  formatFechaICal,
   GOOGLE_CALENDAR_ID
 } from "./googleCalendar";
 
@@ -68,3 +70,37 @@ describe("generarEnlaceGoogleCalendar", () => {
     expect(evento.details).not.toContain("Huéspedes:");
   });
 });
+
+describe("generarArchivoICal", () => {
+  it("genera una estructura de calendario iCal (.ics) RFC 5545 válida", () => {
+    const reservas = [
+      {
+        id: "booking-101",
+        clientName: "Carlos Gómez",
+        clientWhatsapp: "5493886543210",
+        startDate: new Date("2027-02-20T09:00:00Z").getTime(),
+        endDate: new Date("2027-02-20T15:00:00Z").getTime(),
+        totalArs: 300000,
+        paidArs: 100000,
+        status: "CONFIRMADA"
+      }
+    ];
+
+    const icalContent = generarArchivoICal(reservas);
+
+    expect(icalContent).toContain("BEGIN:VCALENDAR");
+    expect(icalContent).toContain("VERSION:2.0");
+    expect(icalContent).toContain("PRODID:-//El Rancho de Coco//Sistema de Reservas//ES");
+    expect(icalContent).toContain("BEGIN:VEVENT");
+    expect(icalContent).toContain("SUMMARY:Reserva Rancho de Coco - Carlos Gómez");
+    expect(icalContent).toContain("STATUS:CONFIRMED");
+    expect(icalContent).toContain("END:VEVENT");
+    expect(icalContent).toContain("END:VCALENDAR");
+  });
+
+  it("formatea correctamente las fechas a ISO sin separadores especiales para iCal", () => {
+    const iso = formatFechaICal(new Date("2027-03-15T12:30:00.000Z"));
+    expect(iso).toBe("20270315T123000Z");
+  });
+});
+
