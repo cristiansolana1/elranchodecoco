@@ -55,7 +55,7 @@ if (isFirebaseConfigured) {
 export const auth = authInstance;
 export const db = dbInstance;
 
-const PROPERTY_CONFIG_CACHE_MS = 24 * 60 * 60 * 1000; // Caché diario (24hs)
+const PROPERTY_CONFIG_CACHE_MS = 7 * 24 * 60 * 60 * 1000; // Caché semanal (7 días / 168hs)
 const propertyConfigCache = new Map();
 const profileRequests = new Map();
 const CLIENT_SEARCH_INDEX_VERSION = 1;
@@ -969,7 +969,7 @@ export const obtenerConsultasFecha = async (dateKey) => {
   }
 };
 
-const CONSULTAS_CACHE_MS = 24 * 60 * 60 * 1000; // Caché diario (24hs) para consultas de demanda
+const CONSULTAS_CACHE_MS = 7 * 24 * 60 * 60 * 1000; // Caché semanal (7 días / 168hs) para consultas de demanda
 
 export const obtenerConsultasPeriodo = async (startDateKey, endDateKey) => {
   const cacheKey = `rancho_inquiries_cache_${startDateKey}_${endDateKey}`;
